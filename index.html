@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>The Forgotten Guest</title>
+  </head>
+  <body>
+    <!-- The 3D world. Fixed behind everything; never scrolls. -->
+    <canvas id="stage" aria-hidden="true"></canvas>
+
+    <!-- Invisible tall element. The page's native scrollbar is the input device:
+         its height defines how far the guest can travel. -->
+    <main id="scroll-space" aria-label="Approach the hotel"></main>
+
+    <div id="veil" aria-hidden="true"></div>
+    <p id="hint">Scroll to approach</p>
+
+    <!-- Plain controls, deliberately outside the fiction. -->
+    <div id="controls" role="group" aria-label="Experience controls">
+      <button id="btn-skip" type="button">Skip ahead</button>
+      <button id="btn-motion" type="button" aria-pressed="false">
+        Reduced motion: off
+      </button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
