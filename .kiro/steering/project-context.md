@@ -26,6 +26,8 @@ Tone of the hotel's voice: observant, patient, warm, slightly unsettling. It doe
 - `npm run typecheck`: `tsc --noEmit` over `src/` only (`server/` and `scripts/` are plain `.mjs` and are not type-checked).
 - `npm run test:server`: starts its own server on scratch databases and checks validation, scheduling, decisions, deletion, guest isolation, and the AI validators with a mock model. Expect 60 checks.
 - `node scripts/hotel-test.mjs`: full browser journey through four floors and twelve rooms; needs `npm run dev` running. Expect 82 checks.
+- `node scripts/part1-test.mjs`: physical elevator controls, four floor reveals, apparition, reduced motion, audio state, captions and room routing. Expect 51 checks.
+- `node scripts/perf.mjs <label> [mobile]`: records renderer counts and sampled headless FPS in `shots/`.
 - Visual work must be checked in real screenshots from the guest camera, not only by a clean typecheck. Screenshots go to `shots/` (ignored by git).
 
 ## Architecture
@@ -33,15 +35,15 @@ Tone of the hotel's voice: observant, patient, warm, slightly unsettling. It doe
 ```
 src/main.ts            composition root: scene, render loop, wiring, click handling
 src/core/              Engine (renderer, camera, FOV and side inset), CameraRig + ScrollDriver (scroll path),
-                       audio (Web Audio cues), settings (tier, reduced motion, muted)
+                       audio (one procedural Web Audio manager: scenes, cues, local voice/captions), settings
 src/journey/           keyframes (exterior to reception camera path), dialogue (concierge script),
-                       sequence (JourneySequence: elevator, corridor, rooms state machine)
-src/world/             exterior, reception, elevator, landing (corridor), rooms3d (12 rooms),
-                       decor (shared materials and props), textures (procedural canvas textures)
+                       sequence (JourneySequence: elevator, transformation, apparition, corridor, rooms)
+src/world/             exterior, reception, elevator, landing (corridor), apparition, floorDressing (lazy),
+                       rooms3d (12 rooms), decor (shared materials and props), textures (procedural canvas textures)
 src/data/              floors.ts (floors and rooms: the single source of truth), store.ts (API client + cache)
 src/ui/                rooms.ts (the 12 room interfaces), privacy.ts
 server/                index.mjs (routes), db.mjs (schema), logic.mjs (rules), ai.mjs (provider + validators)
-scripts/               dev.mjs, test-server.mjs, hotel-test.mjs, flow.mjs, test-elevator.mjs, screenshots.mjs
+scripts/               dev/test scripts; hotel-test (82), part1-test (51), performance and screenshot capture
 ```
 
 Conventions that hold throughout:
@@ -92,15 +94,16 @@ These were chosen as defaults because the project had no earlier rules. Change t
 ## Performance, accessibility and mobile
 
 - Must run on laptops and phones. Prefer instancing, shared geometry and materials, procedural textures, and few lights (rooms use two). No shadow maps. The engine lowers pixel ratio adaptively and never raises it.
-- Respect `settings.reducedMotion`; sound is off by default and only plays after interaction, with a mute control.
-- Rooms are built lazily and cached. Disposal of unused geometry and textures is not implemented yet.
-- Mobile caveats seen in audits: the bell is a small tap target (a larger invisible pick volume was added, not yet re-verified on a phone); the room panel becomes a bottom sheet under 760 px wide.
+- Respect `settings.reducedMotion`; sound is off by default and only starts after the guest opts in. Muting stops ambience, cues, voice and elevator hum.
+- Rooms and floor dressing are built lazily and cached. Disposal of cached geometry and textures is not implemented yet.
+- The elevator uses four raycastable 3D buttons; the HTML directory is a companion and `#panel-open` is the keyboard/touch fallback. Corridors expose three room buttons for narrow screens.
+- The phone bell distance and a full 390 x 844 journey through all four floors were verified during Part 1. Headless software-rendered FPS is comparative and not a device benchmark.
 
 ## Known gaps (do not claim these are done)
 
-- The twelve room environments are dressed from a shared prop kit and are not yet individually distinctive.
-- The elevator selection panel is still an HTML card list over the 3D scene; a fully physical brass panel with sound is planned.
-- The corridor's haunting is mostly a lighting change; stronger decay, and a restrained, non-threatening apparition, are planned. No jump scares, ever; keep every effect skippable and interruptible.
+- The twelve room environments are dressed from a shared prop kit and are not yet individually distinctive; that is Part 2.
+- No recorded voice files exist. Floor lines use captions and an installed local browser voice when one is available. The procedural audio has been state-tested but still needs a human listening pass.
+- Cached room and floor resources are not disposed. The final mobile headless sample ranged from 41 to 60 FPS; real-device performance has not been measured.
 - No real AI provider has been tested; no automated mobile test of the room interfaces exists.
 
 ## Working agreements

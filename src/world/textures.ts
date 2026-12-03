@@ -308,16 +308,108 @@ function plaque(lines: { text: string; size: number }[], w: number, h: number): 
   return toTexture(c, { aniso: 8 });
 }
 
-export const makeGrandHotelSign = () =>
+/** The small hanging sign by the gate: the hotel's name on an aged brass plate. */
+export const makeHotelSign = () =>
   plaque(
     [
       { text: 'THE', size: 44 },
-      { text: 'GRAND', size: 64 },
-      { text: 'HOTEL', size: 64 },
+      { text: 'FORGOTTEN', size: 52 },
+      { text: 'GUEST', size: 64 },
     ],
     400,
     520,
   );
+
+/** Weathered enamel signboard above the entrance, readable from the gate. */
+export function makeFacadeSign(): THREE.CanvasTexture {
+  const W = 1536;
+  const H = 512;
+  const { c, g } = canvas(W, H);
+  const r = rng(404);
+  g.fillStyle = '#0d090a';
+  g.fillRect(0, 0, W, H);
+
+  // Uneven enamel grain and a soft remnant of polish.
+  for (let i = 0; i < 220; i++) {
+    g.fillStyle = `rgba(${40 + r() * 28},${25 + r() * 18},${24 + r() * 16},${0.025 + r() * 0.045})`;
+    g.fillRect(r() * W, 0, 1 + r() * 3, H);
+  }
+  const sheen = g.createLinearGradient(0, 0, W, H);
+  sheen.addColorStop(0, 'rgba(255,210,135,0.08)');
+  sheen.addColorStop(0.48, 'rgba(255,210,135,0)');
+  sheen.addColorStop(1, 'rgba(255,210,135,0.04)');
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, W, H);
+
+  const brass = g.createLinearGradient(0, 0, W, 0);
+  brass.addColorStop(0, '#97702c');
+  brass.addColorStop(0.28, '#e0c06e');
+  brass.addColorStop(0.54, '#8e6828');
+  brass.addColorStop(0.8, '#d5b05a');
+  brass.addColorStop(1, '#8b6527');
+  g.strokeStyle = brass;
+  g.lineWidth = 16;
+  g.strokeRect(14, 14, W - 28, H - 28);
+  g.lineWidth = 4;
+  g.strokeRect(46, 46, W - 92, H - 92);
+  g.lineWidth = 2;
+  g.strokeRect(58, 58, W - 116, H - 116);
+
+  // Restrained corner ornaments make the board feel fabricated rather than printed.
+  for (const [x, y] of [[48, 48], [W - 48, 48], [48, H - 48], [W - 48, H - 48]] as const) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.PI / 4);
+    g.fillStyle = brass;
+    g.fillRect(-14, -14, 28, 28);
+    g.fillStyle = '#0d090a';
+    g.fillRect(-6, -6, 12, 12);
+    g.restore();
+  }
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const gold = g.createLinearGradient(0, 110, 0, 410);
+  gold.addColorStop(0, '#f3dc9b');
+  gold.addColorStop(0.5, '#c89a45');
+  gold.addColorStop(1, '#806022');
+  g.fillStyle = gold;
+  g.shadowColor = 'rgba(255,190,90,0.45)';
+  g.shadowBlur = 20;
+  g.font = "700 60px Georgia, 'Times New Roman', serif";
+  g.fillText('T H E', W / 2, 118);
+  g.font = "700 170px Georgia, 'Times New Roman', serif";
+  g.fillText('FORGOTTEN GUEST', W / 2, 286, W - 190);
+  g.shadowBlur = 0;
+
+  g.strokeStyle = brass;
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(W * 0.31, 408);
+  g.lineTo(W * 0.69, 408);
+  g.stroke();
+  for (const x of [W * 0.31, W * 0.5, W * 0.69]) {
+    g.save();
+    g.translate(x, 408);
+    g.rotate(Math.PI / 4);
+    g.fillStyle = brass;
+    g.fillRect(-7, -7, 14, 14);
+    g.restore();
+  }
+
+  // Tarnish is concentrated at the edges so it never obscures the name.
+  for (let i = 0; i < 64; i++) {
+    const x = r() < 0.5 ? r() * 130 : W - r() * 130;
+    const y = r() * H;
+    const radius = 12 + r() * 34;
+    const age = g.createRadialGradient(x, y, 0, x, y, radius);
+    age.addColorStop(0, `rgba(8,28,22,${0.2 + r() * 0.18})`);
+    age.addColorStop(1, 'rgba(8,28,22,0)');
+    g.fillStyle = age;
+    g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  return toTexture(c, { aniso: 8 });
+}
 
 export const makeForgottenGuestPlaque = () =>
   plaque(

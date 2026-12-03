@@ -27,6 +27,10 @@
       <div id="dialogue-options" role="group" aria-label="Reply"></div>
     </div>
     <p id="bell-hint" aria-hidden="true">Click the bell</p>
+    <!-- Keyboard and touch fallback for reaching the physical elevator controls. -->
+    <button id="panel-open" type="button" hidden>Press the panel</button>
+    <!-- Hotel voice remains readable when sound or local speech is unavailable. -->
+    <p id="caption" role="status" aria-live="polite"></p>
     <!-- Fully opaque fade used for the reception -> elevator handoff, so the
          camera never visibly jumps between the two environments. -->
     <div id="scene-fade" aria-hidden="true"></div>
@@ -39,6 +43,7 @@
     </div>
     <!-- Corridor controls: shown once the guest has stepped out of the elevator. -->
     <div id="corridor-ui" hidden>
+      <div id="corridor-doors" role="group" aria-label="Rooms on this floor"></div>
       <p id="corridor-hint">Choose a door. The three brass-plated rooms are open to you.</p>
       <button id="corridor-elevator" type="button">Return to the elevator</button>
     </div>

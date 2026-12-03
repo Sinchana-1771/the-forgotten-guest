@@ -23,8 +23,10 @@ export interface FloorDef {
   quote: string;
   /** Plain description of what can be done here. */
   purpose: string;
-  /** How unsettled the landing becomes once the guest has arrived (0..1). */
+  /** How strongly this floor's final haunted state alters its lighting (0..1). */
   haunt: number;
+  /** One restrained arrival line; local speech is optional, captions are always available. */
+  voice: { id: string; text: string; asset?: string };
   rooms: [RoomDef, RoomDef, RoomDef];
 }
 
@@ -41,7 +43,8 @@ export const FLOORS: Record<FloorNo, FloorDef> = {
     name: 'The Archive',
     quote: 'Every intention begins somewhere. Leave yours in the keeping of the hotel.',
     purpose: 'Check in and preserve new ideas, plans and intentions.',
-    haunt: 0.2,
+    haunt: 0.45,
+    voice: { id: 'floor-1', text: 'Every intention begins somewhere. Some are left here longer than expected.' },
     rooms: [
       r(1, 1, 'The Check-in Chamber', 'Entrust something new to the hotel.'),
       r(1, 2, 'The Registry of Intentions', 'Everything entrusted, in one ledger.'),
@@ -53,7 +56,8 @@ export const FLOORS: Record<FloorNo, FloorDef> = {
     name: 'The Forgotten',
     quote: 'Some things wait quietly, long after their names have slipped from memory.',
     purpose: 'Rediscover forgotten intentions, waiting entries and letters from the hotel.',
-    haunt: 0.5,
+    haunt: 0.6,
+    voice: { id: 'floor-2', text: 'Some things wait quietly, long after their names have slipped from memory.' },
     rooms: [
       r(2, 1, 'The Waiting Room', 'What has been waiting, and for how long.'),
       r(2, 2, 'The Letter Room', 'Letters from the hotel, when a return is due.'),
@@ -65,7 +69,8 @@ export const FLOORS: Record<FloorNo, FloorDef> = {
     name: 'The Unfinished',
     quote: 'Not every unfinished thing was meant to remain unfinished.',
     purpose: 'Revisit abandoned projects, continue old work and discover possible next steps.',
-    haunt: 0.65,
+    haunt: 0.75,
+    voice: { id: 'floor-3', text: 'Not every unfinished thing was meant to remain unfinished.' },
     rooms: [
       r(3, 1, 'The Workshop', 'Projects you chose to continue.'),
       r(3, 2, 'The Worktable', 'Pick up where you stopped.'),
@@ -77,7 +82,8 @@ export const FLOORS: Record<FloorNo, FloorDef> = {
     name: 'The Departed',
     quote: 'Some things must be kept. Some must be returned. And some must finally be left behind.',
     purpose: 'Recover, archive and release intentions.',
-    haunt: 0.85,
+    haunt: 0.95,
+    voice: { id: 'floor-4', text: 'Some things must be kept. Some must be returned. And some must finally be left behind.' },
     rooms: [
       r(4, 1, 'The Room of Release', 'Let an intention go, deliberately.'),
       r(4, 2, 'The Lost and Found', 'Recover what was set aside.'),

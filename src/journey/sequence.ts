@@ -3,7 +3,7 @@ import { gsap } from 'gsap';
 import type { Elevator } from '../world/elevator';
 import type { Landing } from '../world/landing';
 import { settings } from '../core/settings';
-import { startHum, stopHum, buzz, ding } from '../core/audio';
+import { startHum, stopHum, buzz, ding, setScene, doorSlide, creak, ghostSfx, voice, type SceneId } from '../core/audio';
 import { FLOORS, roomByNumber, type FloorNo, type RoomSlot } from '../data/floors';
 
 /**
@@ -77,6 +77,8 @@ export class JourneySequence {
   /** Where the guest stood in the corridor before entering a room. */
   private readonly corridorPos = new THREE.Vector3();
   private readonly corridorLook = new THREE.Vector3();
+  /** First visit per floor receives the full crossing; revisits stay restrained. */
+  private readonly apparitionSeen = new Set<FloorNo>();
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -142,6 +144,7 @@ export class JourneySequence {
         // Screen is fully black: safe to swap environments and move the camera.
         this.hooks.setEnvironment(true);
         this.hooks.showView('car');
+        setScene('elevator');
         this._placeInCar(this.doorLook);
         this.elevator.setDoorOpen(0);
         this.elevator.setActiveFloor(null);
@@ -192,7 +195,7 @@ export class JourneySequence {
     this.stage = 'turningBack';
     // Dress the corridor for this floor now, behind the closed doors.
     this.landing.configureFloor(floor);
-    this.landing.setHaunt(0);
+    this.landing.setTransform(0);
     this._turnTo(this.doorLook, this.dur, () => this._travel());
   }
 
@@ -209,6 +212,7 @@ export class JourneySequence {
 
   private _travel(): void {
     this.stage = 'traveling';
+    setScene('elevator');
     if (!settings.muted) startHum();
     const floor = this.selectedFloor!;
     // Longer for higher floors, within reason.
@@ -225,6 +229,7 @@ export class JourneySequence {
     for (let f = 1; f <= floor; f++) {
       tl.call(() => this.elevator.setActiveFloor(f), [], (f / floor) * travelDur * 0.9);
     }
+    if (!settings.reducedMotion) tl.call(() => creak(), [], travelDur * 0.58);
     if (!settings.reducedMotion) {
       const s = { t: 0 };
       const baseY = this.elevatorOrigin.y + EYE;
@@ -255,32 +260,47 @@ export class JourneySequence {
 
   private _openDoors(): void {
     this.stage = 'doorsOpening';
+    doorSlide();
     this._tweenDoor(0, 1, settings.reducedMotion ? 0.6 : 2.2, () => this._haunt());
   }
 
   private _haunt(): void {
     this.stage = 'haunting';
-    const target = FLOORS[this.selectedFloor!].haunt;
+    const floor = this.selectedFloor!;
+    setScene(`floor${floor}` as SceneId);
+    const firstVisit = !this.apparitionSeen.has(floor);
+    this.apparitionSeen.add(floor);
 
     if (settings.reducedMotion) {
-      this.landing.setHaunt(target * 0.6);
+      this.landing.setTransform(0.72);
+      voice.say(FLOORS[floor].voice);
+      ghostSfx();
+      this.landing.playApparition('glimpse');
       this._stepOut();
       return;
     }
 
-    // calm -> first flicker -> second flicker -> gradual rise to this floor's unsettled level.
-    const haunt = { v: 0 };
-    this.landing.setHaunt(0);
-    const tl = gsap.timeline({ onComplete: () => this._stepOut() });
+    // The corridor begins presentable, then reveals age in layers while the guest walks into it.
+    const transform = { value: 0 };
+    this.landing.setTransform(0);
+    const tl = gsap.timeline();
     tl.call(() => {
-      this.landing.flicker(0.6);
-      if (!settings.muted) buzz(0.5);
-    }, [], 1.0);
+      this.landing.flicker(0.48);
+      if (!settings.muted) buzz(0.42);
+    }, [], 0.65);
     tl.call(() => {
-      this.landing.flicker(0.8);
-      if (!settings.muted) buzz(0.7);
-    }, [], 1.8);
-    tl.to(haunt, { v: target, duration: 2.4, ease: 'power1.inOut', onUpdate: () => this.landing.setHaunt(haunt.v) }, 2.0);
+      this.landing.flicker(0.76);
+      if (!settings.muted) buzz(0.66);
+    }, [], 1.35);
+    tl.call(() => {
+      this.landing.flicker(0.92);
+      if (!settings.muted) buzz(0.78);
+    }, [], 2.15);
+    tl.call(() => voice.say(FLOORS[floor].voice), [], 0.95);
+    tl.to(transform, { value: 1, duration: 4.1, ease: 'power1.inOut', onUpdate: () => this.landing.setTransform(transform.value) }, 0.7);
+    tl.call(() => this._stepOut(), [], 2.05);
+    if (firstVisit) tl.call(() => { ghostSfx(); this.landing.playApparition('cross'); }, [], 3.0);
+    else if (Math.random() < 0.3) tl.call(() => { ghostSfx(); this.landing.playApparition('glimpse'); }, [], 3.2);
   }
 
   /** The guest walks across the doorway onto the landing, eye height constant, car behind them. */
@@ -342,6 +362,7 @@ export class JourneySequence {
         this._blackout(
           () => {
             this.hooks.showView('room');
+            setScene('room');
             const placement = this.hooks.enterRoom(roomNumber);
             this.base.copy(placement.pos);
             this.look.copy(placement.look);
@@ -366,6 +387,7 @@ export class JourneySequence {
     this._blackout(
       () => {
         this.hooks.showView('car');
+        setScene(`floor${this.selectedFloor!}` as SceneId);
         this.currentRoom = null;
         this.base.copy(this.corridorPos);
         this.look.copy(this.corridorLook);
@@ -389,6 +411,8 @@ export class JourneySequence {
     this._blackout(
       () => {
         this.hooks.showView('car');
+        setScene('elevator');
+        doorSlide();
         this.elevator.setDoorOpen(0);
         this.elevator.setActiveFloor(null);
         this._placeInCar(this.elevator.panelLookAt.clone().add(this.elevatorOrigin));

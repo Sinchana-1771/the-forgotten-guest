@@ -33,7 +33,7 @@ const project = (expr) =>
     const r = document.getElementById('stage').getBoundingClientRect();
     return { x: r.left + (p.x * 0.5 + 0.5) * r.width, y: r.top + (-p.y * 0.5 + 0.5) * r.height, z: p.z };
   }, expr);
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString('en-CA');
 
 await page.goto('http://localhost:5173');
 await page.waitForTimeout(1000);
@@ -127,7 +127,7 @@ await page.click('.ru-actions .ru-btn');
 await fill101('Cello repair notes', { description: 'Cello maintenance, new strings and Bach suite practice.', returnOn: today });
 check('a second entry is received', /RECEIVED/.test(await body()));
 await page.click('.ru-actions .ru-btn');
-const later = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10); });
+const later = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toLocaleDateString('en-CA'); });
 await fill101('Sourdough starter', { why: 'Bread on Sundays.', returnOn: later });
 check('an entry with only a title and a date is accepted', /RECEIVED/.test(await body()));
 await leaveRoom();
@@ -171,6 +171,7 @@ check('waiting room separates eligible from still-waiting', /Eligible now/i.test
 await leaveRoom();
 
 await enterRoom(2, 2);
+await settled(/To the guest of the hotel|No letters/i);
 const letter = await body();
 check('only one letter is presented, for the earliest entry', /Learn the cello properly/.test(letter) && !/Dear/.test(letter) && /one at a time/.test(letter));
 check('the letter quotes the guest and says how it was written', /Start with Bach suite one/.test(letter) && /I loved the sound of it/.test(letter) && /Written from your record alone/.test(letter));

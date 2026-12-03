@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gsap } from 'gsap';
 import type { World } from './exterior';
 
 /**
@@ -41,10 +42,14 @@ export interface Elevator extends World {
   /** Width/height of the door opening, shared with the landing's wall cut-out. */
   readonly doorOpeningW: number;
   readonly doorOpeningH: number;
-  /** Physical floor-button plate on the left wall; raycast target for "press the panel". */
+  /** Physical control assembly; its child meshes carry userData.floor. */
   readonly panel: THREE.Object3D;
-  /** Local-space point to look at to frame the panel and the left wall. */
+  /** Local-space point to look at to frame the controls. */
   readonly panelLookAt: THREE.Vector3;
+  /** Starts the mechanical press/release animation and illuminates the floor lamp. */
+  pressFloor(floor: number): void;
+  /** Gives the pointed-at button a restrained brass highlight. */
+  setHover(floor: number | null): void;
   setPanelGlow(on: boolean): void;
 }
 
@@ -367,79 +372,163 @@ export function createElevator(): Elevator {
 
   /* ----------------------------------------------------------- plaque */
   const plaqueCanvas = document.createElement('canvas');
-  plaqueCanvas.width = 256;
-  plaqueCanvas.height = 160;
+  plaqueCanvas.width = 768;
+  plaqueCanvas.height = 360;
   const pg = plaqueCanvas.getContext('2d')!;
-  pg.fillStyle = 'rgba(12,8,6,0.95)';
-  pg.fillRect(0, 0, 256, 160);
-  pg.strokeStyle = '#c89a4e';
+  const plaqueGold = pg.createLinearGradient(0, 0, 768, 0);
+  plaqueGold.addColorStop(0, '#8b6328');
+  plaqueGold.addColorStop(0.3, '#efd58c');
+  plaqueGold.addColorStop(0.65, '#a77a31');
+  plaqueGold.addColorStop(1, '#d4ae59');
+  pg.fillStyle = '#100a08';
+  pg.fillRect(0, 0, 768, 360);
+  pg.strokeStyle = plaqueGold;
+  pg.lineWidth = 18;
+  pg.strokeRect(15, 15, 738, 330);
   pg.lineWidth = 4;
-  pg.strokeRect(4, 4, 248, 152);
-  pg.fillStyle = '#e0bd70';
-  pg.font = '24px Georgia, serif';
+  pg.strokeRect(48, 48, 672, 264);
   pg.textAlign = 'center';
-  pg.fillText('♛', 128, 46);
-  pg.font = '700 24px Georgia, serif';
-  pg.fillText('THE', 128, 80);
-  pg.fillText('FORGOTTEN', 128, 108);
-  pg.fillText('GUEST', 128, 136);
+  pg.textBaseline = 'middle';
+  pg.fillStyle = plaqueGold;
+  pg.font = "700 44px Georgia, 'Times New Roman', serif";
+  pg.fillText('T H E', 384, 105);
+  pg.font = "700 74px Georgia, 'Times New Roman', serif";
+  pg.fillText('FORGOTTEN GUEST', 384, 186, 630);
+  pg.fillRect(230, 242, 308, 3);
+  pg.font = "italic 29px Georgia, 'Times New Roman', serif";
+  pg.fillText('Some doors remember.', 384, 282);
+  for (const [x, y] of [[48, 48], [720, 48], [48, 312], [720, 312]] as const) {
+    pg.save();
+    pg.translate(x, y);
+    pg.rotate(Math.PI / 4);
+    pg.fillRect(-10, -10, 20, 20);
+    pg.restore();
+  }
   const plaqueTexture = new THREE.CanvasTexture(plaqueCanvas);
   plaqueTexture.colorSpace = THREE.SRGBColorSpace;
-  const plaque = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.34, 0.21),
+  plaqueTexture.anisotropy = 8;
+  const plaque = new THREE.Group();
+  plaque.add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.42, 0.78), brass));
+  const plaqueFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.34),
     new THREE.MeshBasicMaterial({ map: plaqueTexture, toneMapped: false }),
   );
-  plaque.position.set(-halfW + 0.012, FLOOR_Y + 2.05, halfD * 0.2);
-  plaque.rotation.y = Math.PI / 2;
+  plaqueFace.rotation.y = Math.PI / 2;
+  plaqueFace.position.x = 0.019;
+  plaque.add(plaqueFace);
+  plaque.position.set(-halfW + 0.016, FLOOR_Y + 2.18, 0.22);
   sideItems.add(plaque);
 
   /* ----------------------------------------------- physical floor panel */
-  // Brass plate with three round buttons (floors 1-3) on the left wall,
-  // near the doors. Clicking it is what opens the floor-selection UI.
   const panelGroup = new THREE.Group();
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.86, 0.24), brass);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.12, 0.36), brass);
   panelGroup.add(plate);
   const plateInset = new THREE.Mesh(
-    new THREE.BoxGeometry(0.012, 0.8, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0x1c120a, roughness: 0.5 }),
+    new THREE.BoxGeometry(0.018, 1.02, 0.29),
+    new THREE.MeshStandardMaterial({ color: 0x160d08, roughness: 0.46, metalness: 0.12 }),
   );
-  plateInset.position.x = 0.012;
+  plateInset.position.x = 0.037;
   panelGroup.add(plateInset);
-  const buttonMats: THREE.MeshBasicMaterial[] = [];
-  const dimBtn = new THREE.Color(0x8a7a60);
-  const litBtn = new THREE.Color(0xffffff);
-  [4, 3, 2, 1].forEach((n, i) => {
+
+  const headerCanvas = document.createElement('canvas');
+  headerCanvas.width = 256;
+  headerCanvas.height = 80;
+  const hg = headerCanvas.getContext('2d')!;
+  hg.fillStyle = '#130b07';
+  hg.fillRect(0, 0, 256, 80);
+  hg.strokeStyle = '#c89a4e';
+  hg.lineWidth = 4;
+  hg.strokeRect(3, 3, 250, 74);
+  hg.fillStyle = '#e8cd89';
+  hg.textAlign = 'center';
+  hg.textBaseline = 'middle';
+  hg.font = "700 23px Georgia, 'Times New Roman', serif";
+  hg.fillText('SELECT FLOOR', 128, 42);
+  const headerTex = new THREE.CanvasTexture(headerCanvas);
+  headerTex.colorSpace = THREE.SRGBColorSpace;
+  const panelHeader = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.075), new THREE.MeshBasicMaterial({ map: headerTex, toneMapped: false }));
+  panelHeader.rotation.y = Math.PI / 2;
+  panelHeader.position.set(0.048, 0.47, 0);
+  panelGroup.add(panelHeader);
+
+  const makeNumber = (n: number) => {
     const c = document.createElement('canvas');
-    c.width = c.height = 64;
+    c.width = c.height = 128;
     const g = c.getContext('2d')!;
-    g.fillStyle = '#d8b368';
+    const enamel = g.createRadialGradient(45, 35, 8, 64, 64, 64);
+    enamel.addColorStop(0, '#56412b');
+    enamel.addColorStop(0.42, '#21140d');
+    enamel.addColorStop(1, '#080504');
+    g.fillStyle = enamel;
     g.beginPath();
-    g.arc(32, 32, 30, 0, Math.PI * 2);
+    g.arc(64, 64, 61, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#2a1a0a';
-    g.beginPath();
-    g.arc(32, 32, 24, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#f2d594';
-    g.font = '700 34px Georgia, serif';
+    g.strokeStyle = '#d1a84f';
+    g.lineWidth = 5;
+    g.stroke();
+    g.fillStyle = '#f3dc9a';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(String(n), 32, 34);
+    g.font = "700 62px Georgia, 'Times New Roman', serif";
+    g.fillText(String(n), 64, 67);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: dimBtn.clone(), toneMapped: false });
-    buttonMats[n] = mat;
-    const btn = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), mat);
-    btn.rotation.y = Math.PI / 2;
-    btn.position.set(0.021, 0.27 - i * 0.18, 0);
-    panelGroup.add(btn);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.007, 8, 24), brass);
+    tex.anisotropy = 4;
+    return tex;
+  };
+
+  const buttonGroups: THREE.Group[] = [];
+  const buttonBodies: THREE.Mesh[] = [];
+  const lampMats: THREE.MeshStandardMaterial[] = [];
+  const buttonMats: THREE.MeshStandardMaterial[] = [];
+  for (const [i, floor] of [4, 3, 2, 1].entries()) {
+    const y = 0.29 - i * 0.2;
+    const assembly = new THREE.Group();
+    assembly.position.set(0.053, y, 0.02);
+    assembly.userData.floor = floor;
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xb98939, roughness: 0.28, metalness: 0.58, emissive: 0x3a2105, emissiveIntensity: 0.38 });
+    buttonMats[floor] = bodyMat;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.069, 0.075, 0.042, 32), bodyMat);
+    body.rotation.z = Math.PI / 2;
+    body.userData.floor = floor;
+    assembly.add(body);
+    buttonBodies[floor] = body;
+
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(0.057, 32),
+      new THREE.MeshBasicMaterial({ map: makeNumber(floor), toneMapped: false }),
+    );
+    face.rotation.y = Math.PI / 2;
+    face.position.x = 0.024;
+    face.userData.floor = floor;
+    assembly.add(face);
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.079, 0.008, 10, 32), brass);
     ring.rotation.y = Math.PI / 2;
-    ring.position.set(0.02, 0.27 - i * 0.18, 0);
-    panelGroup.add(ring);
-  });
+    ring.position.x = -0.003;
+    ring.userData.floor = floor;
+    assembly.add(ring);
+
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0x3a2410,
+      roughness: 0.32,
+      metalness: 0.2,
+      emissive: 0x5a2c06,
+      emissiveIntensity: 0.12,
+    });
+    lampMats[floor] = lampMat;
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), lampMat);
+    lamp.position.set(0.042, 0, -0.115);
+    lamp.userData.floor = floor;
+    assembly.add(lamp);
+
+    buttonGroups[floor] = assembly;
+    panelGroup.add(assembly);
+  }
+
   const halo = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.7, 1.1),
+    new THREE.PlaneGeometry(0.72, 1.2),
     new THREE.MeshBasicMaterial({
       map: makeGlowTexture(),
       transparent: true,
@@ -450,13 +539,12 @@ export function createElevator(): Elevator {
     }),
   );
   halo.rotation.y = Math.PI / 2;
-  halo.position.x = 0.03;
+  halo.position.x = 0.04;
   panelGroup.add(halo);
-  // Generous invisible pick volume so the plate is easy to click.
-  const pick = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.45), new THREE.MeshBasicMaterial({ visible: false }));
-  pick.position.x = 0.03;
+  const pick = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.2, 0.46), new THREE.MeshBasicMaterial({ visible: false }));
+  pick.position.x = 0.04;
   panelGroup.add(pick);
-  panelGroup.position.set(-halfW + 0.016, FLOOR_Y + 1.3, -0.9);
+  panelGroup.position.set(-halfW + 0.016, FLOOR_Y + 1.28, -0.87);
   sideItems.add(panelGroup);
 
   /* ------------------------------------------------------------- lighting */
@@ -482,13 +570,34 @@ export function createElevator(): Elevator {
     doorOpeningW: DOOR_OPEN_W,
     doorOpeningH: DOOR_H,
     panel: panelGroup,
-    panelLookAt: new THREE.Vector3(halfW, FLOOR_Y + 1.4, 0.9),
+    panelLookAt: new THREE.Vector3(halfW, FLOOR_Y + 1.38, 0.87),
     update(dt: number) {
       glowT += dt;
-      haloMat.opacity = glowOn ? 0.25 + 0.2 * Math.sin(glowT * 3) : 0;
+      haloMat.opacity = glowOn ? 0.18 + 0.12 * Math.sin(glowT * 3) : 0;
+      ceilingLight.intensity = 5 + Math.sin(glowT * 0.73) * 0.06;
     },
     setPanelGlow(on: boolean) {
       glowOn = on;
+    },
+    pressFloor(floor: number) {
+      const button = buttonGroups[floor];
+      if (!button) return;
+      this.setActiveFloor(floor);
+      gsap.killTweensOf(button.position);
+      button.position.x = 0.026;
+      gsap.to(button.position, {
+        x: 0.053,
+        duration: 0.13,
+        delay: 0.08,
+        ease: 'back.out(2.2)',
+      });
+    },
+    setHover(floor: number | null) {
+      for (const n of [1, 2, 3, 4]) {
+        const body = buttonBodies[n];
+        gsap.to(body.scale, { x: n === floor ? 1.08 : 1, y: n === floor ? 1.08 : 1, z: n === floor ? 1.08 : 1, duration: 0.15, overwrite: true });
+        buttonMats[n].emissiveIntensity = n === floor || n === activeFloor ? 0.75 : 0.38;
+      }
     },
     setDoorOpen(t: number) {
       const x = THREE.MathUtils.lerp(doorClosedX, doorOpenX, THREE.MathUtils.clamp(t, 0, 1));
@@ -499,7 +608,14 @@ export function createElevator(): Elevator {
     setActiveFloor(floor: number | null) {
       if (floor === activeFloor) return;
       activeFloor = floor;
-      for (const n of [1, 2, 3, 4]) buttonMats[n].color.copy(n === floor ? litBtn : dimBtn);
+      for (const n of [1, 2, 3, 4]) {
+        const selected = n === floor;
+        const lamp = lampMats[n];
+        lamp.color.setHex(selected ? 0xffd184 : 0x3a2410);
+        lamp.emissive.setHex(selected ? 0xff8a18 : 0x5a2c06);
+        lamp.emissiveIntensity = selected ? 3.6 : 0.12;
+        buttonMats[n].emissiveIntensity = selected ? 0.75 : 0.38;
+      }
     },
   };
 }

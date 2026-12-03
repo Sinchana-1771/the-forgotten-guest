@@ -24,6 +24,7 @@ import { createLanding, LANDING_DEPTH } from './world/landing';
 import { JourneySequence } from './journey/sequence';
 import { createRooms } from './world/rooms3d';
 import { createRoomUi } from './ui/rooms';
+import * as Audio from './core/audio';
 import { createPrivacy } from './ui/privacy';
 import * as Store from './data/store';
 import { FLOORS, FLOOR_NUMBERS, type FloorNo, type RoomSlot } from './data/floors';
@@ -180,6 +181,11 @@ motionBtn.addEventListener('click', () => {
 renderMotionLabel();
 
 const muteBtn = $<HTMLButtonElement>('btn-mute');
+const captionEl = $<HTMLParagraphElement>('caption');
+Audio.onCaption((text, visible) => {
+  captionEl.textContent = text;
+  captionEl.classList.toggle('visible', visible);
+});
 const renderMuteLabel = () => {
   muteBtn.textContent = `Sound: ${settings.muted ? 'off' : 'on'}`;
   muteBtn.setAttribute('aria-pressed', String(settings.muted));
@@ -222,9 +228,11 @@ const dialogue = new DialogueController(CONCIERGE_SCRIPT, renderDialogue, (enter
 
 const sceneFadeEl = $<HTMLDivElement>('scene-fade');
 const floorPanelEl = $<HTMLDivElement>('floor-panel');
+const panelOpenEl = $<HTMLButtonElement>('panel-open');
 const floorListEl = $<HTMLDivElement>('floor-panel-list');
 const floorConfirmEl = $<HTMLButtonElement>('floor-confirm');
 const corridorUiEl = $<HTMLDivElement>('corridor-ui');
+const corridorDoorsEl = $<HTMLDivElement>('corridor-doors');
 const corridorHintEl = $<HTMLParagraphElement>('corridor-hint');
 const roomUiEl = $<HTMLElement>('room-ui');
 
@@ -240,13 +248,22 @@ window.addEventListener('keydown', (ev) => ev.key === 'Escape' && privacy.close(
 const sequence = new JourneySequence(engine.camera, elevator, landing, elevator.group.position, sceneFadeEl, {
   onElevatorReady: () => {
     bellHint.textContent = 'Press the panel';
+    panelOpenEl.hidden = false;
   },
   onPanelOpen: () => {
+    panelOpenEl.hidden = true;
     showFloorPanel();
   },
   onLandingReady: () => {
     const f = FLOORS[sequence.selectedFloor!];
     corridorHintEl.textContent = `Floor ${f.no}, ${f.name}. Click a brass-plated door to enter: ${f.rooms.map((r) => r.number).join(', ')}.`;
+    corridorDoorsEl.replaceChildren(...f.rooms.map((room) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${room.number} · ${room.name}`;
+      button.addEventListener('click', () => sequence.walkToDoor(room.slot));
+      return button;
+    }));
     corridorUiEl.hidden = false;
   },
   onCorridorBusy: () => {
@@ -279,6 +296,20 @@ const sequence = new JourneySequence(engine.camera, elevator, landing, elevator.
    button on the brass plate, and Ascend starts the existing travel sequence. */
 let pickedFloor: FloorNo | null = null;
 const floorButtons = new Map<FloorNo, HTMLButtonElement>();
+const chooseFloor = (floor: FloorNo, physical: boolean) => {
+  const confirm = physical && pickedFloor === floor;
+  pickedFloor = floor;
+  for (const [n, el] of floorButtons) el.setAttribute('aria-checked', String(n === floor));
+  floorConfirmEl.disabled = false;
+  floorConfirmEl.textContent = `Ascend to ${FLOORS[floor].name}`;
+  elevator.pressFloor(floor);
+  Audio.buttonPress();
+  window.setTimeout(Audio.buttonRelease, 110);
+  if (confirm) {
+    floorPanelEl.hidden = true;
+    sequence.selectFloor(floor);
+  }
+};
 for (const n of FLOOR_NUMBERS) {
   const f = FLOORS[n];
   const b = document.createElement('button');
@@ -292,13 +323,7 @@ for (const n of FLOOR_NUMBERS) {
   b.querySelector('.fp-name')!.textContent = f.name;
   b.querySelector('.fp-quote')!.textContent = `“${f.quote}”`;
   b.querySelector('.fp-purpose')!.textContent = f.purpose;
-  b.addEventListener('click', () => {
-    pickedFloor = n;
-    for (const [k, el] of floorButtons) el.setAttribute('aria-checked', String(k === n));
-    floorConfirmEl.disabled = false;
-    floorConfirmEl.textContent = `Ascend to ${f.name}`;
-    elevator.setActiveFloor(n);
-  });
+  b.addEventListener('click', () => chooseFloor(n, false));
   floorButtons.set(n, b);
   floorListEl.appendChild(b);
 }
@@ -314,6 +339,11 @@ floorConfirmEl.addEventListener('click', () => {
   if (pickedFloor === null) return;
   floorPanelEl.hidden = true;
   sequence.selectFloor(pickedFloor);
+});
+panelOpenEl.addEventListener('click', () => {
+  if (sequence.stage !== 'elevatorReady') return;
+  bellHint.classList.remove('visible');
+  sequence.openPanel();
 });
 
 $('corridor-elevator').addEventListener('click', () => sequence.returnToElevator());
@@ -337,6 +367,17 @@ const pickPanel = (clientX: number, clientY: number): boolean => {
   aim(clientX, clientY);
   return raycaster.intersectObject(elevator.panel, true).length > 0;
 };
+const pickFloorButton = (clientX: number, clientY: number): FloorNo | null => {
+  aim(clientX, clientY);
+  const hits = raycaster.intersectObject(elevator.panel, true);
+  for (const hit of hits) {
+    for (let object: THREE.Object3D | null = hit.object; object && object !== elevator.panel.parent; object = object.parent) {
+      const floor = object.userData.floor as number | undefined;
+      if (floor && FLOOR_NUMBERS.includes(floor as FloorNo)) return floor as FloorNo;
+    }
+  }
+  return null;
+};
 /** The room slot (1..3) of the guest-room door under the pointer, if any. */
 const pickDoor = (clientX: number, clientY: number): RoomSlot | null => {
   aim(clientX, clientY);
@@ -351,6 +392,11 @@ canvas.addEventListener('click', (ev) => {
       bellHint.classList.remove('visible');
       sequence.openPanel();
     }
+    return;
+  }
+  if (sequence.stage === 'panelOpen') {
+    const floor = pickFloorButton(ev.clientX, ev.clientY);
+    if (floor) chooseFloor(floor, true);
     return;
   }
   if (sequence.stage === 'landingReady') {
@@ -368,8 +414,17 @@ canvas.addEventListener('click', (ev) => {
 });
 
 canvas.addEventListener('pointermove', (ev) => {
-  if (sequence.stage === 'elevatorReady') canvas.style.cursor = pickPanel(ev.clientX, ev.clientY) ? 'pointer' : 'auto';
-  else if (sequence.stage === 'landingReady') canvas.style.cursor = pickDoor(ev.clientX, ev.clientY) ? 'pointer' : 'auto';
+  if (sequence.stage === 'elevatorReady') {
+    elevator.setHover(null);
+    canvas.style.cursor = pickPanel(ev.clientX, ev.clientY) ? 'pointer' : 'auto';
+  } else if (sequence.stage === 'panelOpen') {
+    const floor = pickFloorButton(ev.clientX, ev.clientY);
+    elevator.setHover(floor);
+    canvas.style.cursor = floor ? 'pointer' : 'auto';
+  } else if (sequence.stage === 'landingReady') {
+    elevator.setHover(null);
+    canvas.style.cursor = pickDoor(ev.clientX, ev.clientY) ? 'pointer' : 'auto';
+  }
 });
 
 // Keep the canvas's cursor and the "click the bell" hint tied to actual
@@ -379,11 +434,12 @@ canvas.addEventListener('pointermove', (ev) => {
 gsap.ticker.add(() => {
   if (sequence.isActive) {
     bellHint.classList.toggle('visible', sequence.stage === 'elevatorReady');
-    if (sequence.stage !== 'elevatorReady' && sequence.stage !== 'landingReady') canvas.style.cursor = 'auto';
+    if (sequence.stage !== 'elevatorReady' && sequence.stage !== 'panelOpen' && sequence.stage !== 'landingReady') canvas.style.cursor = 'auto';
     return;
   }
   const dz = Math.abs(engine.camera.position.z - RECEPTION_COUNTER_FRONT_Z);
-  nearBell = dz < 3.5 && scroll.target > 0.98;
+  // Narrow-screen framing leaves the camera about four metres from the counter.
+  nearBell = dz < 6 && scroll.target > 0.98;
   if (!dialogue.isOpen) {
     bellHint.classList.toggle('visible', nearBell);
   } else {
@@ -405,6 +461,7 @@ if (import.meta.env.DEV) {
     landing,
     rooms,
     roomUi,
+    Audio,
     THREE,
   };
 }

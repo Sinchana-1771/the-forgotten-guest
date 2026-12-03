@@ -32,7 +32,6 @@ export interface Exterior extends World {
 const DOOR_LEVEL = 0.72; // entrance floor height above the forecourt
 const FLOOR_H = 3.6; // storey height of the wings
 const GATE_Z = 24; // the line of the gate and fence
-const PINK = new THREE.Color(0xff4fb8);
 
 /** Entrance wall thickness (provisional) and where its back face sits, so
  * reception.ts can start its interior shell exactly where this wall ends. */
@@ -88,18 +87,13 @@ export function createExterior(tier: Tier): Exterior {
     depthWrite: false,
     toneMapped: false,
   });
-  const neonMat = new THREE.MeshBasicMaterial({
-    map: T.makeNeon('HOTEL'),
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const tubeMat = new THREE.MeshBasicMaterial({ color: PINK, toneMapped: false });
+  const neonMat = new THREE.MeshBasicMaterial({ map: T.makeFacadeSign(), toneMapped: false });
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0xc89a4e, toneMapped: false });
   const neonHaloMat = new THREE.MeshBasicMaterial({
     map: glowTex,
-    color: 0xff2fa0,
+    color: 0xd9a050,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.32,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
@@ -219,8 +213,8 @@ export function createExterior(tier: Tier): Exterior {
       parent.add(body, halo);
     }
 
-    // Neon sign and its two vertical tubes.
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.45), neonMat);
+    // Main enamel signboard and its two brass uprights.
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 2.0), neonMat);
     sign.position.set(0, 9.55, 1.3);
     parent.add(sign);
     for (const side of [-1, 1]) {
@@ -436,8 +430,19 @@ export function createExterior(tier: Tier): Exterior {
     root.add(cap, base);
   }
 
-  // Neon ledge behind the sign.
-  stoneBox(6.0, 0.2, 0.5, 0, 8.7, 1.35, stoneDark);
+  // Stone ledge and dark timber backing make the sign part of the facade.
+  stoneBox(6.0, 0.2, 0.5, 0, 8.45, 1.35, stoneDark);
+  const signBacking = new THREE.Mesh(
+    new THREE.BoxGeometry(6.3, 2.3, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x170e0b, roughness: 0.84 }),
+  );
+  signBacking.position.set(0, 9.55, 1.2);
+  root.add(signBacking);
+  for (const side of [-1, 1]) {
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.45), ironMat);
+    bracket.position.set(side * 2.7, 8.8, 1.3);
+    root.add(bracket);
+  }
 
   /* ------------------------------------------------------ steps etc. */
 
@@ -507,7 +512,7 @@ export function createExterior(tier: Tier): Exterior {
     root.add(bracket);
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(1.05, 1.35),
-      new THREE.MeshBasicMaterial({ map: T.makeGrandHotelSign(), side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: T.makeHotelSign(), side: THREE.DoubleSide }),
     );
     plate.position.set(3.7, 2.2, GATE_Z + 0.95);
     plate.rotation.y = 0.28;
@@ -622,8 +627,8 @@ export function createExterior(tier: Tier): Exterior {
     return light;
   };
   // Order = priority; low-tier devices only get the first few.
-  const NEON_BASE = 140;
-  const neonLight = addLight(0xff2fa0, NEON_BASE, 26, 0, 8.6, 4.5);
+  const NEON_BASE = 110;
+  const neonLight = addLight(0xe0a050, NEON_BASE, 26, 0, 8.6, 4.5);
   lanternSpots.forEach((l) => addLight(0xffb36b, l.light * 3, 12, l.x, l.y, l.z + 0.7));
 
   /* ------------------------------------------------- neon instability */
@@ -637,9 +642,10 @@ export function createExterior(tier: Tier): Exterior {
   const neon = { level: 1 };
   let applied = -1;
   const applyNeon = () => {
-    neonMat.opacity = neon.level;
-    tubeMat.color.copy(PINK).multiplyScalar(0.18 + 0.82 * neon.level);
-    neonHaloMat.opacity = 0.55 * neon.level;
+    // The lamps dip; the enamel remains legible instead of vanishing.
+    neonMat.color.setScalar(0.45 + 0.55 * neon.level);
+    tubeMat.color.setHex(0xc89a4e).multiplyScalar(0.25 + 0.75 * neon.level);
+    neonHaloMat.opacity = 0.32 * neon.level;
     if (neonLight) neonLight.intensity = NEON_BASE * neon.level;
     applied = neon.level;
   };

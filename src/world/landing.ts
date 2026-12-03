@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { World } from './exterior';
 import { FLOORS, type FloorNo, type RoomSlot } from '../data/floors';
+import { createFloorDressing } from './floorDressing';
+import { createApparition, type ApparitionMode } from './apparition';
 import {
   box,
   carpetTexture,
@@ -73,6 +75,12 @@ export interface Landing extends World {
   /** World-space point at the far end of the corridor, for looking down it. */
   farEnd(): THREE.Vector3;
   setHaunt(amount: number): void;
+  /** Staged reveal from presentable hotel to its floor-specific haunted state. */
+  setTransform(amount: number): void;
+  playApparition(mode: ApparitionMode): void;
+  cancelApparition(): void;
+  readonly apparitionState: { visible: boolean; mode: ApparitionMode | null; plays: number };
+  debug(): { floor: FloorNo; transform: number; wall: number; runner: number; dressingMeshes: number; apparitionX: number; apparition: { visible: boolean; mode: ApparitionMode | null; plays: number } };
   /** One-shot flicker pulse (0..1 strength), decays on its own over ~0.3s. */
   flicker(strength: number): void;
 }
@@ -89,6 +97,10 @@ interface Opening {
  */
 export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
   const root = new THREE.Group();
+  const dressing = createFloorDressing();
+  root.add(dressing.group);
+  const apparition = createApparition();
+  root.add(apparition.group);
 
   const wallpaper = mats.wallpaper(0x7a4a4e); // faded oxblood damask
   const wainscotMat = mats.wood(0x6a4630);
@@ -579,25 +591,26 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
   root.add(dust);
   let dustTarget = 0;
 
-  // Floor palettes. Same walnut, brass and burgundy underneath; the wallpaper and runner shift.
-  const THEMES: Record<FloorNo, { wall: number; runner: number; wain: number }> = {
-    1: { wall: 0x7a6a50, runner: 0xffffff, wain: 0x6a4630 }, // library ochre-green, bright burgundy
-    2: { wall: 0x8a6e7a, runner: 0xb89aa6, wain: 0x5a4540 }, // dusty mauve, faded carpet
-    3: { wall: 0x8a6a3e, runner: 0xd9b88a, wain: 0x7a5a38 }, // workshop ochre, worn runner
-    4: { wall: 0x4a4662, runner: 0x8a6a7a, wain: 0x3e3038 }, // dim indigo, dark runner
+  // The shared bones remain recognisably one hotel; each floor has its own finish and age.
+  const THEMES: Record<FloorNo, { wall: number; runner: number; wain: number; light: number; dark: number; ceiling: number; beam: number }> = {
+    1: { wall: 0x66573d, runner: 0x711b22, wain: 0x4b2d1d, light: 0x6a4a2f, dark: 0x2b1911, ceiling: 0x493424, beam: 0x321e14 },
+    2: { wall: 0x69535e, runner: 0x69434e, wain: 0x3d2c2d, light: 0x58504a, dark: 0x222124, ceiling: 0x3b3034, beam: 0x291b1e },
+    3: { wall: 0x745c38, runner: 0x826438, wain: 0x55391f, light: 0x6b4f2f, dark: 0x3a2819, ceiling: 0x46382a, beam: 0x271a12 },
+    4: { wall: 0x34364b, runner: 0x3e2c39, wain: 0x251f27, light: 0x363944, dark: 0x15171d, ceiling: 0x20212b, beam: 0x15141a },
   };
 
   /* ------------------------------------------------------------- haunting */
-  const warmColor = new THREE.Color(0xffb36b);
-  const unsettledColor = new THREE.Color(0xd0583a);
-  const warmHemi = { sky: new THREE.Color(0x6a5a3a), ground: new THREE.Color(0x140e08) };
-  const unsettledHemi = { sky: new THREE.Color(0x9a6258), ground: new THREE.Color(0x2a1612) };
-  const hemi = new THREE.HemisphereLight(warmHemi.sky, warmHemi.ground, 0.55);
+  const LOOKS: Record<FloorNo, { warm: number; haunted: number; sky: number; hauntedSky: number; ground: number }> = {
+    1: { warm: 0xffb66f, haunted: 0xa88758, sky: 0x65563b, hauntedSky: 0x4c4b3c, ground: 0x130c07 },
+    2: { warm: 0xe8a66f, haunted: 0x8098a3, sky: 0x65505b, hauntedSky: 0x465866, ground: 0x120b0e },
+    3: { warm: 0xffb05e, haunted: 0xc26d38, sky: 0x6b5735, hauntedSky: 0x634431, ground: 0x170d08 },
+    4: { warm: 0xc6b18f, haunted: 0x657c9b, sky: 0x49485b, hauntedSky: 0x28384d, ground: 0x090a10 },
+  };
+  let currentFloor: FloorNo = 1;
+  const hemi = new THREE.HemisphereLight(LOOKS[1].sky, LOOKS[1].ground, 0.55);
   root.add(hemi);
 
   const shadeMat = sharedShadeMaterial();
-  const shadeWarm = new THREE.Color(0xffb060);
-  const shadeCold = new THREE.Color(0xd8442c);
 
   const allLights = [chandelierLight, ...ceilingLights];
   const baseIntensities = allLights.map((l) => l.intensity);
@@ -609,10 +622,27 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
   let t = 0;
 
   const applyIntensities = (pulse: number) => {
+    const strength = FLOORS[currentFloor].haunt;
     allLights.forEach((l, i) => {
-      l.intensity = Math.max(0, baseIntensities[i] * (1 - haunt * 0.3) * (1 + pulse));
+      const farFailure = i === allLights.length - 1 ? 1 - THREE.MathUtils.smoothstep(haunt, 0.28, 0.86) * 0.94 : 1;
+      l.intensity = Math.max(0, baseIntensities[i] * (1 - haunt * strength * 0.22) * farFailure * (1 + pulse));
     });
-    shadeMat.emissiveIntensity = Math.max(0.1, 1.3 * (1 - haunt * 0.35) * (1 + pulse));
+    shadeMat.emissiveIntensity = Math.max(0.08, 1.3 * (1 - haunt * strength * 0.5) * (1 + pulse));
+  };
+
+  const applyTransform = (amount: number) => {
+    haunt = THREE.MathUtils.clamp(amount, 0, 1);
+    const look = LOOKS[currentFloor];
+    const strength = FLOORS[currentFloor].haunt;
+    const reveal = haunt * strength;
+    const lightColor = new THREE.Color(look.warm).lerp(new THREE.Color(look.haunted), reveal);
+    allLights.forEach((light) => light.color.copy(lightColor));
+    shadeMat.emissive.copy(new THREE.Color(look.warm)).lerp(new THREE.Color(look.haunted), reveal);
+    hemi.color.set(look.sky).lerp(new THREE.Color(look.hauntedSky), reveal);
+    hemi.groundColor.set(look.ground).lerp(new THREE.Color(0x05060a), reveal * 0.7);
+    hemi.intensity = THREE.MathUtils.lerp(0.55, currentFloor === 4 ? 0.42 : 0.48, haunt);
+    dressing.setTransform(haunt);
+    applyIntensities(0);
   };
 
   const local = new THREE.Vector3();
@@ -621,7 +651,10 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
   return {
     group: root,
     doors: doorObjs,
+    apparitionState: apparition.state,
     configureFloor(floor: FloorNo) {
+      currentFloor = floor;
+      apparition.cancel();
       const f = FLOORS[floor];
       for (const s of SLOTS) {
         const d = slotDoors.get(s.slot)!;
@@ -634,7 +667,12 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
       wallpaper.color.set(th.wall);
       wainscotMat.color.set(th.wain);
       runnerMat.color.set(th.runner);
+      floorLightMat.color.set(th.light);
+      floorDarkMat.color.set(th.dark);
+      ceilingMat.color.set(th.ceiling);
+      beamMat.color.set(th.beam);
       for (const k of [1, 2, 3, 4] as FloorNo[]) propGroups[k].visible = k === floor;
+      dressing.show(floor);
       dustTarget = floor === 2 ? 0.7 : floor === 4 ? 0.45 : floor === 3 ? 0.3 : 0.12;
       drawSigns(floor);
     },
@@ -650,6 +688,8 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
     },
     update(dt: number) {
       t += dt;
+      dressing.update(dt);
+      apparition.update(dt);
       dustMat.opacity += (dustTarget - dustMat.opacity) * Math.min(1, dt * 2);
       const arr = dustGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < DUST; i++) {
@@ -670,13 +710,27 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
       applyIntensities(0);
     },
     setHaunt(amount: number) {
-      haunt = THREE.MathUtils.clamp(amount, 0, 1);
-      const lightColor = warmColor.clone().lerp(unsettledColor, haunt);
-      allLights.forEach((l) => l.color.copy(lightColor));
-      shadeMat.emissive.copy(shadeWarm).lerp(shadeCold, haunt);
-      hemi.color.copy(warmHemi.sky).lerp(unsettledHemi.sky, haunt);
-      hemi.groundColor.copy(warmHemi.ground).lerp(unsettledHemi.ground, haunt);
-      hemi.intensity = THREE.MathUtils.lerp(0.55, 1.0, haunt);
+      applyTransform(amount);
+    },
+    setTransform(amount: number) {
+      applyTransform(amount);
+    },
+    playApparition(mode: ApparitionMode) {
+      apparition.play(mode);
+    },
+    cancelApparition() {
+      apparition.cancel();
+    },
+    debug() {
+      return {
+        floor: currentFloor,
+        transform: haunt,
+        wall: wallpaper.color.getHex(),
+        runner: runnerMat.color.getHex(),
+        dressingMeshes: dressing.meshCount(currentFloor),
+        apparitionX: apparition.group.position.x,
+        apparition: { ...apparition.state },
+      };
     },
     flicker(strength: number) {
       flickerT = 0;
