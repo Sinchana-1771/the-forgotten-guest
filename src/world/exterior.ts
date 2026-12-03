@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { gsap } from 'gsap';
 import * as T from './textures';
 import { QUALITY, settings, type Tier } from '../core/settings';
+import { clamp } from '../core/math';
 
 /**
  * The hotel exterior: gate, forecourt, facade, entrance, planters, car, trees,
@@ -16,11 +17,28 @@ export interface World {
   update(dt: number): void;
 }
 
+export interface Exterior extends World {
+  /**
+   * Opens the entrance doors in step with journey progress (0 = closed, 1 =
+   * fully open). Driven by the scroll-smoothed progress value every frame, not
+   * by elapsed time, so the doors are always exactly where the camera's
+   * progress says they should be: paused scroll holds them still, scrolling
+   * back closes them again, and there is no animation to desync or replay.
+   */
+  setDoorProgress(p: number): void;
+}
+
 /* Key dimensions (metres). Kept together so proportions are easy to tune. */
 const DOOR_LEVEL = 0.72; // entrance floor height above the forecourt
 const FLOOR_H = 3.6; // storey height of the wings
 const GATE_Z = 24; // the line of the gate and fence
 const PINK = new THREE.Color(0xff4fb8);
+
+/** Entrance wall thickness (provisional) and where its back face sits, so
+ * reception.ts can start its interior shell exactly where this wall ends. */
+export const ENTRANCE_WALL_DEPTH = 0.9;
+export const ENTRANCE_WALL_BACK = 0.3 - ENTRANCE_WALL_DEPTH; // -0.6
+export const ENTRANCE_DOOR_LEVEL = DOOR_LEVEL;
 
 interface Win {
   x: number;
@@ -31,7 +49,7 @@ interface Win {
   b: number; // brightness 0..1 (a few windows are dimmer)
 }
 
-export function createExterior(tier: Tier): World {
+export function createExterior(tier: Tier): Exterior {
   const q = QUALITY[tier];
   const rand = T.rng(7);
   const root = new THREE.Group();
@@ -235,9 +253,33 @@ export function createExterior(tier: Tier): World {
   // Wings and the projecting central bay.
   stoneBox(14, 11.6, 10, -10, 5.8, -5);
   stoneBox(14, 11.6, 10, 10, 5.8, -5);
-  // Depth kept short of the door plane (z = 1.0) so the doors and fanlight
-  // sit in front of this stone, not swallowed behind its own front face.
-  stoneBox(6, 13.8, 10.2, 0, 6.9, -4.8);
+
+  // Central bay: was one solid block (x in [-3,3], z in [-9.9,0.3]) with no
+  // passage through it. Replaced with a genuine entrance wall (side piers +
+  // lintel, leaving the doorway's footprint open) so the camera can actually
+  // cross the threshold into reception beyond. The outer silhouette (x in
+  // [-3,3], y in [0,13.8], front face at z=0.3) is kept identical to the old
+  // block, so nothing changes seen from outside.
+  //
+  // Doorway hole, measured from the existing pilasters/fanlight (untouched):
+  // x in [-1.6, 1.6]. The fanlight is a half-circle radius 1.3 centred at
+  // y = DOOR_LEVEL + 3.3, so its top is at DOOR_LEVEL + 4.6 = 5.32.
+  // ENTRANCE_WALL_DEPTH (0.9 m) is provisional, a believable masonry
+  // thickness, not a measured value. Exported so reception.ts can align its
+  // interior shell to exactly where this wall ends.
+  const DOORWAY_HALF_W = 1.6; // measured: inner pilaster face
+  const DOORWAY_TOP = DOOR_LEVEL + 4.6; // measured: fanlight top
+  const ENTRANCE_WALL_MID = (0.3 + ENTRANCE_WALL_BACK) / 2;
+
+  for (const side of [-1, 1]) {
+    const pierW = 3 - DOORWAY_HALF_W; // 1.4
+    const pierX = side * (DOORWAY_HALF_W + pierW / 2); // side * 2.3
+    stoneBox(pierW, 13.8, ENTRANCE_WALL_DEPTH, pierX, 6.9, ENTRANCE_WALL_MID);
+  }
+  {
+    const lintelH = 13.8 - DOORWAY_TOP;
+    stoneBox(DOORWAY_HALF_W * 2, lintelH, ENTRANCE_WALL_DEPTH, 0, DOORWAY_TOP + lintelH / 2, ENTRANCE_WALL_MID);
+  }
 
   // Window surrounds (instanced) and balconies.
   const frames = new THREE.InstancedMesh(unitBox, frameMat, wins.length);
@@ -317,22 +359,57 @@ export function createExterior(tier: Tier): World {
   stoneBox(5.0, 0.5, 1.0, 0, DOOR_LEVEL + 5.75, 1.4, stoneDark); // canopy / balcony base
   stoneBox(5.2, 0.28, 1.2, 0, DOOR_LEVEL + 6.05, 1.45, stoneMat);
 
+  // The doorway opening itself (between the inner pilaster faces, x = ±1.6) is
+  // wider than the two door leaves together (x = ±1.3), which already leaves
+  // room for each leaf to swing on a hinge at its OUTER edge without the leaf
+  // ever passing through the pilaster stone. No invented clearance was needed
+  // for that part.
+  //
+  // What the reference images and existing geometry do NOT establish is any
+  // depth behind the door plane to swing into, so the leaves hinge OUTWARD,
+  // toward the guest/camera (a welcoming "opening towards you" reads better
+  // here too). The only genuinely new geometry is a thin reveal strip lining
+  // the inside of the opening, so the cutout doesn't look paper-thin once the
+  // doors swing clear of it. Its depth (0.22 m) is a provisional placeholder,
+  // not a measured or approved dimension.
+  const REVEAL_DEPTH = 0.22;
+  const revealMat = new THREE.MeshStandardMaterial({ color: 0x1c1420, roughness: 0.95 });
+  // Two thin strips lining the SIDES of the opening (from the door plane back
+  // to the stone face), one behind each leaf's hinge line, so the cutout
+  // reads as a real wall thickness once a leaf swings clear of it. Centred in
+  // x on the hinge line (side * 1.3), not across the doorway itself.
+  for (const side of [-1, 1]) {
+    const g = new THREE.BoxGeometry(REVEAL_DEPTH, 3.5, 0.7);
+    const jamb = new THREE.Mesh(g, revealMat);
+    jamb.position.set(side * 1.3, DOOR_LEVEL + 1.75, 0.65);
+    root.add(jamb);
+  }
+
   const doorTex = T.makeDoorLeaf();
   const handleMat = new THREE.MeshStandardMaterial({ color: 0xc9a15a, roughness: 0.35, metalness: 0.8 });
+  const doorLeaves: THREE.Group[] = [];
   for (const side of [-1, 1]) {
+    // Hinge pivot sits at the OUTER edge of the leaf (x = side * 1.3), flush
+    // with the inner pilaster face, so rotating the group swings the leaf
+    // about that edge instead of its centre.
+    const hinge = new THREE.Group();
+    hinge.position.set(side * 1.3, 0, 1.0);
+    root.add(hinge);
+    doorLeaves.push(hinge);
+
     const leaf = new THREE.Mesh(
       new THREE.PlaneGeometry(1.3, 3.3),
-      new THREE.MeshBasicMaterial({ map: doorTex, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ map: doorTex, toneMapped: false, side: THREE.DoubleSide }),
     );
-    leaf.position.set(side * 0.65, DOOR_LEVEL + 1.65, 1.0);
+    // Offset from the hinge by half the leaf width, on the side towards x = 0.
+    leaf.position.set(side * -0.65, DOOR_LEVEL + 1.65, 0);
     if (side === 1) leaf.scale.x = -1;
-    root.add(leaf);
-    // A small raised handle, since the painted brass pull in the texture flattens
-    // out once the camera is close enough to make out the door at all.
+    hinge.add(leaf);
+
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.32, 8), handleMat);
     handle.rotation.z = Math.PI / 2;
-    handle.position.set(side * 0.18, DOOR_LEVEL + 1.55, 1.07);
-    root.add(handle);
+    handle.position.set(side * -1.12, DOOR_LEVEL + 1.55, 0.07);
+    hinge.add(handle);
   }
   const fan = new THREE.Mesh(
     new THREE.CircleGeometry(1.3, 32, 0, Math.PI),
@@ -583,10 +660,21 @@ export function createExterior(tier: Tier): World {
   };
   scheduleDip();
 
+  // Full swing: enough to clear a passing guest without the leaf visually
+  // overlapping the facade stone beside it. 100 degrees, outward.
+  const DOOR_OPEN_RAD = (100 * Math.PI) / 180;
+  let doorProgress = 0;
+
   return {
     group: root,
     update() {
       if (neon.level !== applied) applyNeon();
+    },
+    setDoorProgress(p: number) {
+      doorProgress = clamp(p, 0, 1);
+      const angle = doorProgress * DOOR_OPEN_RAD;
+      doorLeaves[0].rotation.y = angle; // left leaf swings toward -x
+      doorLeaves[1].rotation.y = -angle; // right leaf swings toward +x
     },
   };
 }
