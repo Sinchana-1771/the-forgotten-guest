@@ -46,10 +46,11 @@ check('facade sign uses the hotel name texture', /FORGOTTEN GUEST/.test(readFile
 await page.goto('http://localhost:5173');
 await page.waitForTimeout(1000);
 let audio = await page.evaluate(() => window.__hotel.Audio.debug());
-check('audio context is not created before opting in', audio.context === 'not-created' && audio.muted, JSON.stringify(audio));
-await page.click('#btn-mute');
+check('sound is intended on but remains browser-locked before interaction', audio.context === 'not-created' && !audio.muted && !audio.unlocked, JSON.stringify(audio));
+await page.keyboard.press('Tab');
+await page.waitForTimeout(120);
 audio = await page.evaluate(() => window.__hotel.Audio.debug());
-check('sound control creates one context from a user gesture', audio.context !== 'not-created' && !audio.muted, JSON.stringify(audio));
+check('first permitted interaction starts exterior ambience and one music layer', audio.context === 'running' && audio.unlocked && audio.musicActive && audio.musicStarts === 1 && audio.scene === 'exterior', JSON.stringify(audio));
 
 await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
 await page.waitForTimeout(6500);
@@ -83,6 +84,8 @@ await page.mouse.click(physical.x, physical.y);
 check('second press confirms the physical selection', await waitStage('traveling', 3000));
 
 const walls = new Set();
+const ghostBehaviors = new Set();
+const expectedBehavior = { 1: 'archive-weave', 2: 'forgotten-return', 3: 'unfinished-stutter', 4: 'departed-drift' };
 for (const floor of [1, 2, 3, 4]) {
   if (floor > 1) {
     await page.click(`.fp-floor[data-floor="${floor}"]`);
@@ -90,30 +93,33 @@ for (const floor of [1, 2, 3, 4]) {
   }
   check(`floor ${floor} produces an apparition`, await waitApparition());
   const first = await page.evaluate(() => window.__hotel.landing.debug());
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1200);
   const second = await page.evaluate(() => window.__hotel.landing.debug());
-  check(`floor ${floor} apparition crosses smoothly`, first.apparition.mode === 'cross' && Math.abs(second.apparitionX - first.apparitionX) > 0.25, `${first.apparitionX.toFixed(2)} -> ${second.apparitionX.toFixed(2)}`);
+  ghostBehaviors.add(first.apparition.behavior);
+  const distance = Math.hypot(second.apparitionX - first.apparitionX, second.apparitionZ - first.apparitionZ);
+  check(`floor ${floor} uses its authored apparition path`, first.apparition.mode === 'cross' && first.apparition.behavior === expectedBehavior[floor] && distance > 0.08, `${first.apparition.behavior}: (${first.apparitionX.toFixed(2)},${first.apparitionZ.toFixed(2)}) -> (${second.apparitionX.toFixed(2)},${second.apparitionZ.toFixed(2)})`);
   check(`floor ${floor} reaches a navigable landing`, await waitStage('landingReady'));
   const debug = await page.evaluate(() => window.__hotel.landing.debug());
   walls.add(debug.wall);
   check(`floor ${floor} completes the environmental reveal`, debug.transform > 0.98, `transform=${debug.transform.toFixed(2)}`);
   check(`floor ${floor} has substantial physical dressing`, debug.dressingMeshes >= 25, `meshes=${debug.dressingMeshes}`);
   const floorAudio = await page.evaluate(() => window.__hotel.Audio.debug());
-  check(`floor ${floor} owns the active ambience`, floorAudio.scene === `floor${floor}` && floorAudio.ambientActive, JSON.stringify(floorAudio));
+  check(`floor ${floor} owns its ambience without restarting music`, floorAudio.scene === `floor${floor}` && floorAudio.ambientActive && floorAudio.musicActive && floorAudio.musicStarts === (floor === 1 ? 1 : 2), JSON.stringify(floorAudio));
   if (floor === 1) {
     await page.click('#btn-mute');
     const muted = await page.evaluate(() => window.__hotel.Audio.debug());
-    check('mute stops active ambience and prevents new sound', muted.muted && !muted.ambientActive && !muted.humActive, JSON.stringify(muted));
+    check('mute stops ambience, music and transient loops', muted.muted && !muted.ambientActive && !muted.musicActive && !muted.humActive, JSON.stringify(muted));
     await page.click('#btn-mute');
     const resumed = await page.evaluate(() => window.__hotel.Audio.debug());
-    check('unmute resumes only the current floor ambience', !resumed.muted && resumed.scene === 'floor1' && resumed.ambientActive, JSON.stringify(resumed));
+    check('unmute resumes one current ambience and one music layer', !resumed.muted && resumed.scene === 'floor1' && resumed.ambientActive && resumed.musicActive && resumed.musicStarts === 2, JSON.stringify(resumed));
   }
   await page.click('#corridor-elevator');
   check(`floor ${floor} returns to the panel`, await waitStage('panelOpen'));
   await page.waitForSelector('#floor-panel:not([hidden])');
 }
 check('all four floors have distinct wall palettes', walls.size === 4, `unique=${walls.size}`);
-check('full apparition crossing played once on every floor', await page.evaluate(() => window.__hotel.landing.apparitionState.plays === 4));
+check('all four floors use distinct apparition behaviors', ghostBehaviors.size === 4, `unique=${ghostBehaviors.size}`);
+check('full apparition encounter played once on every floor', await page.evaluate(() => window.__hotel.landing.apparitionState.plays === 4));
 
 // Reduced motion receives a still, readable cue and the caption remains independent of speech support.
 await page.click('#btn-motion');

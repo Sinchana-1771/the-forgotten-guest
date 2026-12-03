@@ -32,12 +32,15 @@ interface Theme {
   rug: number;
   light: number;
   lightI: number;
+  hemi: number;
+  sky: number;
+  ground: number;
 }
 const THEMES: Record<1 | 2 | 3 | 4, Theme> = {
-  1: { wall: 0x7a6a50, floor: 0x7a5236, rug: 0xffffff, light: 0xffc27a, lightI: 16 },
-  2: { wall: 0x8a6e7a, floor: 0x6a5446, rug: 0xb89aa6, light: 0xffd2a0, lightI: 12 },
-  3: { wall: 0x8a6a3e, floor: 0x8a6240, rug: 0xd9b88a, light: 0xffb870, lightI: 15 },
-  4: { wall: 0x4a4662, floor: 0x4a3a34, rug: 0x8a6a7a, light: 0xe0b090, lightI: 15 },
+  1: { wall: 0x62553c, floor: 0x614027, rug: 0x7a2026, light: 0xffb66f, lightI: 14, hemi: 0.34, sky: 0x65563b, ground: 0x120b07 },
+  2: { wall: 0x5b4752, floor: 0x4b3c36, rug: 0x67424d, light: 0xd8ad86, lightI: 11, hemi: 0.25, sky: 0x4d5260, ground: 0x0d090d },
+  3: { wall: 0x654d2f, floor: 0x65472e, rug: 0x765932, light: 0xe39a55, lightI: 13, hemi: 0.21, sky: 0x554735, ground: 0x100907 },
+  4: { wall: 0x37394d, floor: 0x342b2c, rug: 0x392936, light: 0xaeb8c9, lightI: 13, hemi: 0.24, sky: 0x34435b, ground: 0x06070b },
 };
 
 type Anim = (t: number, dt: number) => void;
@@ -263,9 +266,105 @@ function pendant(g: THREE.Group, x: number, z: number): void {
   g.add(c, shade, bulb);
 }
 
+interface RoomLightSpec {
+  centre: [number, number, number];
+  focal: [number, number, number];
+}
+
+const ROOM_LIGHTS: Record<number, RoomLightSpec> = {
+  101: { centre: [-0.8, 2.7, -2.7], focal: [0, 1.75, -5.35] },
+  102: { centre: [0, 2.65, -2.1], focal: [0, 1.7, -4.45] },
+  103: { centre: [0, 2.6, -4.5], focal: [0, 1.55, -4.85] },
+  201: { centre: [0, 2.7, -2.7], focal: [0, 2.25, -7.15] },
+  202: { centre: [-0.35, 2.7, -3.5], focal: [0, 1.55, -5.15] },
+  203: { centre: [0, 2.75, -4.2], focal: [0, 1.5, -5.0] },
+  301: { centre: [0.5, 2.55, -3.3], focal: [0, 1.65, -5.0] },
+  302: { centre: [-0.7, 2.55, -3.0], focal: [-0.45, 1.55, -4.6] },
+  303: { centre: [0, 2.75, -3.6], focal: [0, 1.7, -4.6] },
+  401: { centre: [0, 2.55, -2.9], focal: [0, 1.55, -5.35] },
+  402: { centre: [-0.8, 2.5, -3.0], focal: [0.6, 1.55, -4.4] },
+  403: { centre: [0, 2.65, -2.6], focal: [0, 1.75, -4.35] },
+};
+
+/** Low-cost movement that suggests the room is occupied without adding another creature. */
+function roomPresence(g: THREE.Group, floor: 1 | 2 | 3 | 4, roomNumber: number, anim: Anim[]): void {
+  let seed = roomNumber * 97;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const count = floor === 1 ? 70 : floor === 2 ? 54 : floor === 3 ? 44 : 34;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (random() - 0.5) * (W - 0.45);
+    positions[i * 3 + 1] = 0.28 + random() * (H - 0.55);
+    positions[i * 3 + 2] = -0.7 - random() * (D - 1.0);
+  }
+  const dustGeometry = new THREE.BufferGeometry();
+  dustGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const dust = new THREE.Points(
+    dustGeometry,
+    new THREE.PointsMaterial({
+      color: floor === 4 ? 0x9aa8b8 : 0xd8c9a0,
+      size: floor === 1 ? 0.022 : 0.018,
+      transparent: true,
+      opacity: floor === 1 ? 0.28 : floor === 2 ? 0.18 : 0.14,
+      depthWrite: false,
+      sizeAttenuation: true,
+    }),
+  );
+  g.add(dust);
+  anim.push((t) => {
+    dust.rotation.y = Math.sin(t * 0.05 + roomNumber) * 0.018;
+    dust.position.y = Math.sin(t * 0.12 + roomNumber * 0.2) * 0.015;
+  });
+
+  if (floor === 1) {
+    const slip = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.2), new THREE.MeshStandardMaterial({ color: 0xcdbb90, side: THREE.DoubleSide, roughness: 0.95 }));
+    slip.rotation.x = -Math.PI / 2;
+    slip.position.set(-2.45 + (roomNumber % 3) * 0.35, 1.2, -5.9);
+    g.add(slip);
+    anim.push((t) => {
+      const disturbance = Math.max(0, Math.sin(t * 0.23 + roomNumber) - 0.9) * 0.12;
+      slip.position.y = 1.2 + disturbance;
+      slip.rotation.z = disturbance * 1.8;
+    });
+  } else if (floor === 2) {
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x020304, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.55), shadowMat);
+    shadow.position.set(-HALF + 0.035, 1.25, -4.2);
+    shadow.rotation.y = Math.PI / 2;
+    g.add(shadow);
+    anim.push((t) => {
+      const presence = Math.max(0, Math.sin(t * 0.31 + roomNumber * 0.7) - 0.78) / 0.22;
+      shadowMat.opacity = presence * 0.22;
+      shadow.position.z = -4.2 + Math.sin(t * 0.18 + roomNumber) * 0.35;
+    });
+  } else if (floor === 3) {
+    const hanging = new THREE.Group();
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.25, 6), mats.darkWood);
+    cord.position.y = 0.62;
+    const board = box(0.55, 0.035, 0.22, mats.wood(0x8a704d), 0, 0, 0);
+    hanging.add(cord, board);
+    hanging.position.set(2.25, 1.55, -3.4 - (roomNumber % 3) * 0.55);
+    g.add(hanging);
+    anim.push((t) => {
+      hanging.rotation.z = Math.sin(t * 0.68 + roomNumber) * 0.035 + Math.sin(t * 0.17) * 0.015;
+      hanging.rotation.x = Math.sin(t * 0.41 + roomNumber * 0.3) * 0.018;
+    });
+  } else {
+    const distantMat = new THREE.MeshBasicMaterial({ color: 0x020306, transparent: true, opacity: 0.14, depthWrite: false });
+    const distant = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.45), distantMat);
+    distant.position.set(1.65 - (roomNumber % 3) * 0.45, 1.15, BACK + 0.045);
+    g.add(distant);
+    anim.push((t) => {
+      distantMat.opacity = 0.08 + Math.max(0, Math.sin(t * 0.13 + roomNumber) - 0.35) * 0.08;
+      distant.position.x += Math.sin(t * 0.1 + roomNumber) * 0.00035;
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ shell */
 
-function shell(floor: 1 | 2 | 3 | 4): Built {
+function shell(roomNumber: number): Built {
+  const floor = Math.floor(roomNumber / 100) as 1 | 2 | 3 | 4;
   const th = THEMES[floor];
   const g = new THREE.Group();
   const anim: Anim[] = [];
@@ -279,12 +378,15 @@ function shell(floor: 1 | 2 | 3 | 4): Built {
   rug.position.set(0, 0.01, -3.9);
   g.add(rug);
 
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.9 }));
+  const ceilingColors: Record<1 | 2 | 3 | 4, number> = { 1: 0x493727, 2: 0x302930, 3: 0x382d21, 4: 0x181b25 };
+  const beamColors: Record<1 | 2 | 3 | 4, number> = { 1: 0x4c2d1b, 2: 0x38272b, 3: 0x3b291b, 4: 0x1d1a22 };
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: ceilingColors[floor], roughness: 0.94 }));
   ceil.rotation.x = Math.PI / 2;
   ceil.position.set(0, H, -D / 2);
   g.add(ceil);
+  const ceilingBeamMat = mats.wood(beamColors[floor]);
   for (let z = -1; z > -D; z -= 2) {
-    g.add(box(W, 0.14, 0.2, mats.wood(0x6a4630), 0, H - 0.07, z));
+    g.add(box(W, 0.14, 0.2, ceilingBeamMat, 0, H - 0.07, z));
     g.add(box(W, 0.014, 0.22, mats.brass, 0, H - 0.15, z));
   }
 
@@ -324,16 +426,39 @@ function shell(floor: 1 | 2 | 3 | 4): Built {
     g.add(l);
   }
 
-  // Two lights per room: a soft centre light and one at the focal wall.
-  const centre = new THREE.PointLight(th.light, th.lightI, 10, 2);
-  centre.position.set(0, H - 0.5, -3.2);
-  const focal = new THREE.PointLight(th.light, th.lightI * 0.6, 7, 2);
-  focal.position.set(0, 2.2, -D + 1.4);
+  // Two tightly ranged lights create readable focal pools while corners fall away naturally.
+  const lightSpec = ROOM_LIGHTS[roomNumber];
+  const centre = new THREE.PointLight(th.light, th.lightI, floor === 4 ? 6.5 : 6.4, 2.25);
+  centre.position.set(...lightSpec.centre);
+  const focal = new THREE.PointLight(th.light, th.lightI * 0.78, floor === 4 ? 5.0 : 4.8, 2.35);
+  focal.position.set(...lightSpec.focal);
   g.add(centre, focal);
-  g.add(new THREE.HemisphereLight(0x8a6a4a, 0x201410, floor === 4 ? 0.6 : 0.6));
+  g.add(new THREE.HemisphereLight(th.sky, th.ground, th.hemi));
+  const phase = roomNumber * 0.37;
   anim.push((t) => {
-    focal.intensity = th.lightI * 0.6 * (1 + Math.sin(t * 7.3) * 0.02 + Math.sin(t * 3.1) * 0.015);
+    let centreLevel = 1;
+    let focalLevel = 1;
+    if (floor === 1) {
+      const disturbance = Math.max(0, Math.sin(t * 0.21 + phase) - 0.965) * 5;
+      centreLevel = 0.98 + Math.sin(t * 1.7 + phase) * 0.012 - disturbance * 0.08;
+      focalLevel = 1 + Math.sin(t * 3.4 + phase) * 0.018 - disturbance * 0.16;
+    } else if (floor === 2) {
+      const shadowPass = Math.max(0, Math.sin(t * 0.29 + phase) - 0.82) / 0.18;
+      centreLevel = 0.94 + Math.sin(t * 0.83 + phase) * 0.025 - shadowPass * 0.18;
+      focalLevel = 0.98 + Math.sin(t * 2.15 + phase) * 0.035 - shadowPass * 0.28;
+    } else if (floor === 3) {
+      const interrupted = Math.max(0, Math.sin(t * 0.57 + phase) * Math.sin(t * 1.91) - 0.8) / 0.2;
+      centreLevel = 0.94 + Math.sin(t * 2.4 + phase) * 0.025 - interrupted * 0.2;
+      focalLevel = 0.98 + Math.sin(t * 5.3 + phase) * 0.045 - interrupted * 0.38;
+    } else {
+      const absence = Math.max(0, Math.sin(t * 0.12 + phase) - 0.92) / 0.08;
+      centreLevel = 0.93 + Math.sin(t * 0.32 + phase) * 0.018 - absence * 0.08;
+      focalLevel = 0.98 + Math.sin(t * 0.19 + phase) * 0.025 - absence * 0.24;
+    }
+    centre.intensity = th.lightI * Math.max(0.62, centreLevel);
+    focal.intensity = th.lightI * 0.78 * Math.max(0.48, focalLevel);
   });
+  roomPresence(g, floor, roomNumber, anim);
   return { group: g, anim };
 }
 
@@ -362,8 +487,8 @@ const DRESS: Record<number, Dress> = {
     clock(g, 0, 3.0, BACK + 0.06, 0.3);
   },
   102: (g) => {
-    filingBank(g, -HALF + 0.4, -3.4, 5, Math.PI / 2);
-    filingBank(g, HALF - 0.4, -3.4, 5, -Math.PI / 2);
+    filingBank(g, -HALF + 0.4, -3.4, 3, Math.PI / 2);
+    filingBank(g, HALF - 0.4, -3.4, 3, -Math.PI / 2);
     bookshelf(g, 0, BACK + 0.2, 4.6, 6, 0, 3);
     table(g, 0, -4.4, 2.0, 1.0, 0.85);
     const lg = book(true, 1.6);
@@ -635,6 +760,7 @@ export interface Rooms {
   show(roomNumber: number): RoomPlacement;
   hide(): void;
   update(dt: number): void;
+  debug(): { activeRoom: number | null; builtRooms: number; activeAnimations: number };
 }
 
 export function createRooms(): Rooms {
@@ -643,6 +769,7 @@ export function createRooms(): Rooms {
   root.visible = false;
   const built = new Map<number, Built>();
   let active: Built | null = null;
+  let activeRoom: number | null = null;
   let t = 0;
 
   return {
@@ -651,14 +778,14 @@ export function createRooms(): Rooms {
       active?.group && (active.group.visible = false);
       let b = built.get(roomNumber);
       if (!b) {
-        const floor = Math.floor(roomNumber / 100) as 1 | 2 | 3 | 4;
-        b = shell(floor);
+        b = shell(roomNumber);
         DRESS[roomNumber]?.(b.group, b.anim);
         root.add(b.group);
         built.set(roomNumber, b);
       }
       b.group.visible = true;
       active = b;
+      activeRoom = roomNumber;
       root.visible = true;
       return {
         pos: new THREE.Vector3(0, ROOM_Y + 1.6, -0.8),
@@ -668,7 +795,11 @@ export function createRooms(): Rooms {
     hide() {
       if (active) active.group.visible = false;
       active = null;
+      activeRoom = null;
       root.visible = false;
+    },
+    debug() {
+      return { activeRoom, builtRooms: built.size, activeAnimations: active?.anim.length ?? 0 };
     },
     update(dt: number) {
       if (!active) return;

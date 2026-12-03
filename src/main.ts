@@ -110,6 +110,7 @@ gsap.ticker.add((_time, deltaMs) => {
   // rig is skipped entirely rather than fighting it every frame.
   if (!sequence.isActive) {
     const progress = scroll.update(dt, settings.reducedMotion ? LAMBDA_REDUCED : LAMBDA_NORMAL);
+    Audio.setScene(progress < 0.78 ? 'exterior' : 'reception');
     rig.apply(engine.camera, progress, engine.aspect);
     // Doors are a pure function of progress, not a tween: scrolling back closes
     // them along the same curve, and pausing scroll leaves them exactly where
@@ -186,6 +187,10 @@ Audio.onCaption((text, visible) => {
   captionEl.textContent = text;
   captionEl.classList.toggle('visible', visible);
 });
+Audio.setScene('exterior');
+for (const event of ['pointerdown', 'touchstart', 'keydown', 'wheel'] as const) {
+  window.addEventListener(event, () => Audio.unlock(), { capture: true, passive: true, once: true });
+}
 const renderMuteLabel = () => {
   muteBtn.textContent = `Sound: ${settings.muted ? 'off' : 'on'}`;
   muteBtn.setAttribute('aria-pressed', String(settings.muted));

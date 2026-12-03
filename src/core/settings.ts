@@ -34,8 +34,8 @@ export const settings = {
   tier: detectTier(),
   /** Starts from the OS preference; the guest can override it in the controls. */
   reducedMotion: motionQuery.matches,
-  /** Off by default like most autoplaying media; the guest opts in. */
-  muted: true,
+  /** Sound is intended to be on; the audio manager waits for the first permitted gesture. */
+  muted: false,
 };
 
 type Listener = () => void;

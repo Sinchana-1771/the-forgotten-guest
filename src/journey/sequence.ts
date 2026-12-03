@@ -3,7 +3,7 @@ import { gsap } from 'gsap';
 import type { Elevator } from '../world/elevator';
 import type { Landing } from '../world/landing';
 import { settings } from '../core/settings';
-import { startHum, stopHum, buzz, ding, setScene, doorSlide, creak, ghostSfx, voice, type SceneId } from '../core/audio';
+import { startHum, stopHum, buzz, ding, setScene, setRoom, doorSlide, creak, ghostSfx, voice, type SceneId } from '../core/audio';
 import { FLOORS, roomByNumber, type FloorNo, type RoomSlot } from '../data/floors';
 
 /**
@@ -362,7 +362,7 @@ export class JourneySequence {
         this._blackout(
           () => {
             this.hooks.showView('room');
-            setScene('room');
+            setRoom(roomNumber);
             const placement = this.hooks.enterRoom(roomNumber);
             this.base.copy(placement.pos);
             this.look.copy(placement.look);

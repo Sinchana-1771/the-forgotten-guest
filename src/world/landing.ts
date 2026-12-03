@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { World } from './exterior';
 import { FLOORS, type FloorNo, type RoomSlot } from '../data/floors';
 import { createFloorDressing } from './floorDressing';
-import { createApparition, type ApparitionMode } from './apparition';
+import { createApparition, type ApparitionMode, type ApparitionState } from './apparition';
 import {
   box,
   carpetTexture,
@@ -79,8 +79,8 @@ export interface Landing extends World {
   setTransform(amount: number): void;
   playApparition(mode: ApparitionMode): void;
   cancelApparition(): void;
-  readonly apparitionState: { visible: boolean; mode: ApparitionMode | null; plays: number };
-  debug(): { floor: FloorNo; transform: number; wall: number; runner: number; dressingMeshes: number; apparitionX: number; apparition: { visible: boolean; mode: ApparitionMode | null; plays: number } };
+  readonly apparitionState: ApparitionState;
+  debug(): { floor: FloorNo; transform: number; wall: number; runner: number; dressingMeshes: number; apparitionX: number; apparitionZ: number; apparition: ApparitionState };
   /** One-shot flicker pulse (0..1 strength), decays on its own over ~0.3s. */
   flicker(strength: number): void;
 }
@@ -716,7 +716,7 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
       applyTransform(amount);
     },
     playApparition(mode: ApparitionMode) {
-      apparition.play(mode);
+      apparition.play(mode, currentFloor);
     },
     cancelApparition() {
       apparition.cancel();
@@ -729,6 +729,7 @@ export function createLanding(doorW = 1.92, doorH = 2.3): Landing {
         runner: runnerMat.color.getHex(),
         dressingMeshes: dressing.meshCount(currentFloor),
         apparitionX: apparition.group.position.x,
+        apparitionZ: apparition.group.position.z,
         apparition: { ...apparition.state },
       };
     },
