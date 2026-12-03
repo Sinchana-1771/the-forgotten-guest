@@ -42,7 +42,7 @@ for (const p of stops) {
     const max = document.documentElement.scrollHeight - window.innerHeight;
     window.scrollTo(0, max * progress);
   }, p);
-  await page.waitForTimeout(3500); // let the damped camera settle
+  await page.waitForTimeout(7000); // let the damped camera settle (headless/swiftshader ticks slower than real time)
   const name = `shots/${mobile ? 'mobile' : 'desktop'}-${String(Math.round(p * 100)).padStart(3, '0')}.png`;
   await page.screenshot({ path: name });
   console.log('saved', name);
