@@ -170,12 +170,15 @@ export function createRoomUi(root: HTMLElement, onLeave: () => void): RoomUi {
     const body = h('div', { class: 'ru-body' });
     const info = S.info();
     if (!info.online) put(body, h('div', { class: 'ru-offline', role: 'alert' }, h('p', {}, 'The hotel’s records cannot be reached just now. What you write here is not being kept until they return.'), btn('Try again', () => void S.refresh())));
-    if (peek) {
+    if (info.authRequired) {
+      put(body, voice('You may visit every room without registering. Sign in only when you wish the hotel to keep something personal.'), btn('Sign in or register', () => document.getElementById('btn-account')?.click(), 'primary'));
+    }
+    if (!info.authRequired && peek) {
       const e = S.get(peek);
       if (e) put(body, peekView(e));
       else peek = null;
     }
-    if (!peek) VIEWS[room]?.(body);
+    if (!info.authRequired && !peek) VIEWS[room]?.(body);
     root.replaceChildren(
       h('header', { class: 'ru-head' }, h('p', { class: 'ru-floor' }, `Floor ${meta.floor.no} · ${meta.floor.name}`), h('h2', {}, h('span', { class: 'ru-num' }, String(room)), ` ${meta.room.name}`), h('p', { class: 'ru-purpose' }, meta.room.purpose)),
       body,

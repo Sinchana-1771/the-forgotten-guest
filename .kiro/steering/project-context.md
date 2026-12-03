@@ -15,9 +15,10 @@ Tone of the hotel's voice: observant, patient, warm, slightly unsettling. It doe
 ## Stack (verified from `package.json`, `tsconfig.json`, `server/`)
 
 - Frontend: TypeScript (strict, `noUnusedLocals`/`noUnusedParameters` on), Vite 8, Three.js 0.187, GSAP 3.15. No UI framework; DOM is built with small `h()` helpers.
-- Backend: one Node server (`server/index.mjs`) using the built-in `node:sqlite` (needs Node 22.13 or later; developed on Node 24) and `node:http`. No Express, no ORM, no extra runtime dependencies.
-- Tests: `playwright-core` driving the installed Microsoft Edge (`channel: 'msedge'`) for the browser journey; plain Node scripts for the server.
-- Runtime dependencies are only `gsap` and `three`. Do not add a framework or database service without a clear reason and the user's agreement.
+- Backend: one Node API (`server/index.mjs`) using local `node:sqlite` for development/tests and asynchronous PostgreSQL through `pg` when `DATABASE_URL` is configured. `api/[...path].mjs` exposes the same handler as one Vercel Function.
+- Accounts: Supabase email/password Auth with `HttpOnly` access/refresh cookies. PostgreSQL requests switch to the restricted `authenticated` role and set a verified transaction-local user id for forced RLS.
+- Tests: `playwright-core` driving the installed Microsoft Edge (`channel: 'msedge'`) for browser journeys; plain Node scripts for server and hosted account checks.
+- Runtime dependencies are `gsap`, `three`, `pg`, and `@supabase/supabase-js`. Do not add a framework, ORM or another service without a clear reason and the user's agreement.
 
 ## Run and verify
 
@@ -29,6 +30,9 @@ Tone of the hotel's voice: observant, patient, warm, slightly unsettling. It doe
 - `node scripts/part1-test.mjs`: physical elevator controls, four floor reveals, floor-specific apparition paths, reduced motion, continuous music/audio state, captions and room routing. Expect 52 checks.
 - `node scripts/atmosphere-test.mjs`: verifies default-on browser unlocking, music continuity, room ambience, cached revisits and audio/animation lifecycle. Expect 20 checks.
 - `node scripts/perf.mjs <label> [mobile]` and `node scripts/room-perf.mjs <label> [mobile]`: record renderer counts and sampled headless FPS in `shots/`.
+- `npm run db:migrate`: applies the checked-in PostgreSQL/RLS schema (requires hosted database secrets).
+- `npm run db:import-sqlite`: read-only local guest inventory; copies one explicitly selected guest only when migration environment values are set.
+- `npm run test:hosted`: deployed registration/persistence/isolation smoke test; requires the Vercel URL and two verified test accounts.
 - Visual work must be checked in real screenshots from the guest camera, not only by a clean typecheck. Screenshots go to `shots/` (ignored by git).
 
 ## Architecture
@@ -43,9 +47,11 @@ src/world/             exterior, reception, elevator, landing (corridor), appari
                        rooms3d (12 rooms), decor (shared materials and props), textures (procedural canvas textures)
 src/data/              floors.ts (floors and rooms: the single source of truth), store.ts (API client + cache)
 src/ui/                rooms.ts (the 12 room interfaces), privacy.ts
-server/                index.mjs (routes), db.mjs (schema), logic.mjs (rules), ai.mjs (provider + validators)
-scripts/               dev/test scripts; hotel-test (82), part1-test (52), atmosphere-test (20),
-                       performance and screenshot capture
+server/                index.mjs (shared local/Vercel routes), db.mjs (SQLite adapter), postgres.mjs (RLS adapter),
+                       auth.mjs (Supabase sessions), migrations/, logic.mjs (rules), ai.mjs (provider + validators)
+api/                   one catch-all Vercel Function importing the shared server handler
+scripts/               dev/test/migration scripts; hotel-test (82), part1-test (52), atmosphere-test (20),
+                       hosted account checks, performance and screenshot capture
 ```
 
 Conventions that hold throughout:
@@ -80,10 +86,11 @@ These were chosen as defaults because the project had no earlier rules. Change t
 ## Data and privacy
 
 - The browser holds no source of truth. `src/data/store.ts` caches what the server last said and sends every change to the server first. If the server is unreachable, the rooms say so; do not pretend data is saved.
-- The guest is anonymous: a random server-issued id in an `httpOnly` cookie. No accounts. Every row is scoped to that guest; children of an entry are removed by foreign-key cascade.
-- Mutating requests require the header `x-requested-with: forgotten-guest`.
-- Never put keys or credentials in frontend code. Server secrets come from the environment or an ignored `.env` (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, optional `AI_PROVIDER` and `AI_MODEL`). Never commit `.env`.
-- The privacy panel must stay accurate: what is stored, where, what is sent to an assistant, export, erase.
+- Hosted mode requires a Supabase account for personal records. Visitors may explore every scene and room without one. The Vercel function validates the account, and forced PostgreSQL RLS independently scopes every row through the account-owned guest container.
+- Local mode retains the anonymous `fg_guest` SQLite behavior so the existing regression suite and backup remain usable. `data/hotel.db` is a migration source and must never be overwritten by a hosted import.
+- Mutating requests require `x-requested-with: forgotten-guest`; hosted requests also receive same-origin validation.
+- AI processing is account opt-in. Provider keys, Supabase service credentials and PostgreSQL URLs are server-only environment values and must never use a `VITE_` prefix.
+- The privacy and account panels must stay accurate: account identity, stored data, AI consent, export, record erasure and account deletion.
 
 ## AI rules
 
@@ -107,6 +114,7 @@ These were chosen as defaults because the project had no earlier rules. Change t
 - No recorded voice or music files exist. Floor lines use captions and an installed local browser voice when one is available. The score and ambience are original procedural Web Audio. Audio lifecycle and gain state are tested, but timbre and recording balance still need a human listening pass.
 - Cached room and floor resources are not disposed. The final mobile headless sample ranged from 41 to 60 FPS; real-device performance has not been measured.
 - No real AI provider has been tested; no automated mobile test of the room interfaces exists.
+- Supabase/PostgreSQL migrations, email verification, RLS isolation and Vercel deployment are implemented but not configured or exercised against a real project yet. Do not claim hosted accounts are complete until `npm run db:migrate` and `npm run test:hosted` pass on the deployed URL.
 
 ## Working agreements
 

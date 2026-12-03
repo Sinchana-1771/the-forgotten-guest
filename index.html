@@ -51,6 +51,7 @@
     <aside id="room-ui" aria-live="polite" hidden></aside>
     <!-- Plain controls, deliberately outside the fiction. -->
     <div id="controls" role="group" aria-label="Experience controls">
+      <button id="btn-account" type="button">Account</button>
       <button id="btn-privacy" type="button">Privacy</button>
       <button id="btn-skip" type="button">Skip ahead</button>
       <button id="btn-motion" type="button" aria-pressed="false">
@@ -59,6 +60,8 @@
       <button id="btn-mute" type="button" aria-pressed="true">Sound: off</button>
     </div>
 
+    <!-- Account access remains outside the hotel fiction but uses its visual language. -->
+    <div id="account-ui" role="dialog" aria-label="Account" aria-modal="true" hidden></div>
     <!-- Privacy and data controls, in plain language. -->
     <div id="privacy-ui" role="dialog" aria-label="Privacy" aria-modal="true" hidden></div>
     <script type="module" src="/src/main.ts"></script>

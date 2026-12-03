@@ -127,6 +127,12 @@ export interface Result<T = unknown> {
   data?: T;
   error?: string;
   errors?: Record<string, string>;
+  authRequired?: boolean;
+}
+
+export interface Account {
+  email: string;
+  aiConsent: boolean;
 }
 
 /* ------------------------------------------------------------------ state */
@@ -139,6 +145,8 @@ let online = true;
 let loaded = false;
 let ai = { available: false, provider: '' };
 let rules = { maxPostponements: 3, postponeDays: 7 };
+let account: Account | null = null;
+let authRequired = false;
 
 export const subscribe = (fn: Listener): (() => void) => {
   listeners.add(fn);
@@ -146,7 +154,7 @@ export const subscribe = (fn: Listener): (() => void) => {
 };
 const notify = () => listeners.forEach((fn) => fn());
 
-export const info = () => ({ today, online, loaded, ai, rules });
+export const info = () => ({ today, online, loaded, ai, rules, account, authRequired });
 
 function localDay(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -175,7 +183,17 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<Res
       online = true;
       notify();
     }
-    if (!r.ok) return { ok: false, error: String(j.error ?? 'The hotel could not do that.'), errors: j.errors as Record<string, string> | undefined };
+    if (!r.ok) {
+      const needsAccount = j.authRequired === true || r.status === 401;
+      if (needsAccount && !authRequired) {
+        authRequired = true;
+        account = null;
+        entries = [];
+        loaded = true;
+        notify();
+      }
+      return { ok: false, error: String(j.error ?? 'The hotel could not do that.'), errors: j.errors as Record<string, string> | undefined, authRequired: needsAccount };
+    }
     return { ok: true, data: j as T };
   } catch {
     if (online) {
@@ -203,11 +221,19 @@ async function mutate(method: string, path: string, body?: unknown): Promise<Res
 
 /** Loads session and entries; also moves entries kept by the earlier browser-only version into the hotel's records. */
 export async function init(): Promise<void> {
-  const s = await api<{ today: string; ai: typeof ai; rules: typeof rules }>('GET', '/api/session');
+  const s = await api<{ today: string; ai: typeof ai; rules: typeof rules; account: Account | null; authRequired: boolean }>('GET', '/api/session');
   if (s.ok && s.data) {
     today = s.data.today;
     ai = s.data.ai;
     rules = s.data.rules;
+    account = s.data.account;
+    authRequired = s.data.authRequired;
+  }
+  if (authRequired) {
+    entries = [];
+    loaded = true;
+    notify();
+    return;
   }
   await refresh();
   try {
@@ -229,6 +255,7 @@ export async function init(): Promise<void> {
 }
 
 export async function refresh(): Promise<boolean> {
+  if (authRequired) return false;
   const r = await api<{ today: string; entries: Entry[] }>('GET', '/api/entries');
   if (r.ok && r.data) {
     entries = r.data.entries;
@@ -237,6 +264,58 @@ export async function refresh(): Promise<boolean> {
     notify();
   }
   return r.ok;
+}
+
+/* --------------------------------------------------------------- account */
+
+export async function register(email: string, password: string): Promise<Result<{ signedIn: boolean; needsVerification: boolean }>> {
+  const result = await api<{ account: { email: string } | null; signedIn: boolean; needsVerification: boolean }>('POST', '/api/auth/register', { email, password });
+  if (result.ok && result.data?.signedIn) await init();
+  return result;
+}
+
+export async function login(email: string, password: string): Promise<Result> {
+  const result = await api('POST', '/api/auth/login', { email, password });
+  if (result.ok) {
+    authRequired = false;
+    await init();
+  }
+  return result;
+}
+
+export async function logout(): Promise<Result> {
+  const result = await api('POST', '/api/auth/logout');
+  if (result.ok) {
+    entries = [];
+    account = null;
+    authRequired = true;
+    loaded = true;
+    ai = { available: false, provider: '' };
+    notify();
+  }
+  return result;
+}
+
+export async function setAiConsent(allowed: boolean): Promise<Result> {
+  const result = await api<{ account: Account }>('PATCH', '/api/account/ai-consent', { allowed });
+  if (result.ok && result.data) {
+    account = result.data.account;
+    await init();
+  }
+  return result;
+}
+
+export async function deleteAccount(password: string): Promise<Result> {
+  const result = await api('DELETE', '/api/account', { password, confirm: 'delete my account' });
+  if (result.ok) {
+    entries = [];
+    account = null;
+    authRequired = true;
+    loaded = true;
+    ai = { available: false, provider: '' };
+    notify();
+  }
+  return result;
 }
 
 /* ---------------------------------------------------------------- queries */
@@ -286,7 +365,7 @@ export const echo = () => api<EchoResult>('GET', '/api/echo');
 export const reasons = () => api<ReasonsResult>('GET', '/api/reasons');
 export const ledger = () => api<{ records: LedgerRecord[] }>('GET', '/api/ledger');
 export const blueprint = (id: string, fresh = false) => api<{ available: boolean; failed?: boolean; suggestions: Suggestion[] }>('POST', `/api/entries/${id}/blueprint`, { fresh });
-export const privacy = () => api<{ counts: Record<string, number>; ai: { available: boolean; provider: string }; sentToAi: number }>('GET', '/api/privacy');
+export const privacy = () => api<{ counts: Record<string, number>; ai: { available: boolean; configured: boolean; consent: boolean; provider: string }; sentToAi: number }>('GET', '/api/privacy');
 export const exportAll = () => api<Record<string, unknown>>('GET', '/api/export');
 export async function eraseEverything(): Promise<Result> {
   const r = await api('POST', '/api/erase-all', { confirm: 'erase everything' });

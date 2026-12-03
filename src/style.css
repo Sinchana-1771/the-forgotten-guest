@@ -1011,7 +1011,8 @@ body {
 #controls button {
   cursor: pointer;
 }
-#privacy-ui {
+#privacy-ui,
+#account-ui {
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -1021,10 +1022,12 @@ body {
   padding: 1rem;
   overflow-y: auto;
 }
-#privacy-ui[hidden] {
+#privacy-ui[hidden],
+#account-ui[hidden] {
   display: none;
 }
-.pv-card {
+.pv-card,
+.ac-card {
   width: min(620px, 100%);
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
@@ -1035,7 +1038,8 @@ body {
   font-family: Georgia, 'Times New Roman', serif;
   line-height: 1.5;
 }
-.pv-card h2 {
+.pv-card h2,
+.ac-card h2 {
   margin: 0 0 0.4rem;
   color: #f0dca4;
 }
@@ -1049,7 +1053,9 @@ body {
 .pv-card p {
   margin: 0.2rem 0;
 }
-.pv-card input {
+.pv-card input,
+.ac-card input[type='email'],
+.ac-card input[type='password'] {
   font: inherit;
   width: 100%;
   box-sizing: border-box;
@@ -1057,4 +1063,46 @@ body {
   background: rgba(8, 4, 2, 0.6);
   border: 1px solid rgba(176, 138, 68, 0.5);
   padding: 0.5rem 0.6rem;
+}
+.ac-kicker {
+  margin: 0;
+  color: #c89a4e;
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+}
+.ac-tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.8rem 0;
+}
+.ac-tabs button {
+  flex: 1;
+  font: inherit;
+  color: #b8a478;
+  background: rgba(8, 4, 2, 0.45);
+  border: 1px solid rgba(176, 138, 68, 0.45);
+  padding: 0.5rem;
+  cursor: pointer;
+}
+.ac-tabs button.active {
+  color: #2a1608;
+  background: linear-gradient(180deg, #e0bd70, #b08a44);
+}
+.ac-choice {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  margin: 1rem 0 0.4rem;
+}
+.ac-choice input {
+  margin-top: 0.3rem;
+}
+.ac-danger {
+  margin-top: 1.2rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(176, 138, 68, 0.3);
+}
+.ac-danger summary {
+  color: #d58b73;
+  cursor: pointer;
 }

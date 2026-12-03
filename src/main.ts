@@ -26,6 +26,7 @@ import { createRooms } from './world/rooms3d';
 import { createRoomUi } from './ui/rooms';
 import * as Audio from './core/audio';
 import { createPrivacy } from './ui/privacy';
+import { createAccount } from './ui/account';
 import * as Store from './data/store';
 import { FLOORS, FLOOR_NUMBERS, type FloorNo, type RoomSlot } from './data/floors';
 
@@ -247,8 +248,18 @@ const roomUi = createRoomUi(roomUiEl, () => sequence.leaveRoom());
 // The hotel's records live on its server; load them (and any older browser-only entries) now.
 void Store.init();
 const privacy = createPrivacy(document.getElementById('privacy-ui') as HTMLElement);
+const accountUi = createAccount(document.getElementById('account-ui') as HTMLElement);
+const accountButton = $<HTMLButtonElement>('btn-account');
+const renderAccountLabel = () => { accountButton.textContent = Store.info().account ? 'Account' : 'Sign in'; };
+Store.subscribe(renderAccountLabel);
+renderAccountLabel();
+accountButton.addEventListener('click', () => accountUi.open());
 $('btn-privacy').addEventListener('click', () => privacy.open());
-window.addEventListener('keydown', (ev) => ev.key === 'Escape' && privacy.close());
+window.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  privacy.close();
+  accountUi.close();
+});
 
 const sequence = new JourneySequence(engine.camera, elevator, landing, elevator.group.position, sceneFadeEl, {
   onElevatorReady: () => {

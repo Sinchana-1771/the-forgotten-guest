@@ -2,27 +2,19 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-/**
- * The hotel's one database: a single SQLite file, opened with Node's built-in
- * `node:sqlite`, so there is no extra service or dependency to run. Every row
- * belongs to a guest; children of an entry (events, steps, letters, cached
- * analyses) are removed with it by foreign-key cascade, which is what makes
- * permanent deletion complete.
- */
-
+/** Local SQLite adapter. Production selects server/postgres.mjs instead. */
 const file = resolve(process.env.HOTEL_DB || 'data/hotel.db');
 if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
 
-export const db = new DatabaseSync(file);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+const sqlite = new DatabaseSync(file);
+sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
 
-db.exec(`
+sqlite.exec(`
 CREATE TABLE IF NOT EXISTS guests (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL,
   tz TEXT NOT NULL DEFAULT 'UTC'
 );
-
 CREATE TABLE IF NOT EXISTS entries (
   id TEXT PRIMARY KEY,
   guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
@@ -42,7 +34,6 @@ CREATE TABLE IF NOT EXISTS entries (
   UNIQUE (guest_id, client_token)
 );
 CREATE INDEX IF NOT EXISTS entries_guest ON entries(guest_id, status);
-
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
@@ -52,7 +43,6 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_entry ON events(entry_id, id);
-
 CREATE TABLE IF NOT EXISTS steps (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
@@ -60,7 +50,6 @@ CREATE TABLE IF NOT EXISTS steps (
   origin TEXT NOT NULL DEFAULT 'guest',
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS letters (
   id TEXT PRIMARY KEY,
   guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
@@ -76,14 +65,12 @@ CREATE TABLE IF NOT EXISTS letters (
   decided_at TEXT,
   UNIQUE (entry_id, cycle)
 );
-
 CREATE TABLE IF NOT EXISTS echo_cache (
   guest_id TEXT PRIMARY KEY REFERENCES guests(id) ON DELETE CASCADE,
   fingerprint TEXT NOT NULL,
   result TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS blueprints (
   entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
   fingerprint TEXT NOT NULL,
@@ -92,14 +79,30 @@ CREATE TABLE IF NOT EXISTS blueprints (
 );
 `);
 
-export function tx(fn) {
-  db.exec('BEGIN IMMEDIATE');
+export const db = {
+  prepare(sql) {
+    const statement = sqlite.prepare(sql);
+    return {
+      async get(...args) { return statement.get(...args); },
+      async all(...args) { return statement.all(...args); },
+      async run(...args) { return statement.run(...args); },
+    };
+  },
+};
+
+export async function tx(fn) {
+  sqlite.exec('BEGIN IMMEDIATE');
   try {
-    const out = fn();
-    db.exec('COMMIT');
+    const out = await fn();
+    sqlite.exec('COMMIT');
     return out;
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
+  } catch (error) {
+    sqlite.exec('ROLLBACK');
+    throw error;
   }
+}
+
+/** SQLite tests have no account/RLS layer; the same callback shape keeps one route implementation. */
+export async function withUser(_userId, fn) {
+  return fn();
 }
