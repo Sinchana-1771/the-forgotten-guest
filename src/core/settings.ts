@@ -34,6 +34,8 @@ export const settings = {
   tier: detectTier(),
   /** Starts from the OS preference; the guest can override it in the controls. */
   reducedMotion: motionQuery.matches,
+  /** Off by default like most autoplaying media; the guest opts in. */
+  muted: true,
 };
 
 type Listener = () => void;
@@ -46,5 +48,10 @@ export function onSettingsChange(fn: Listener): () => void {
 
 export function setReducedMotion(value: boolean): void {
   settings.reducedMotion = value;
+  listeners.forEach((fn) => fn());
+}
+
+export function setMuted(value: boolean): void {
+  settings.muted = value;
   listeners.forEach((fn) => fn());
 }

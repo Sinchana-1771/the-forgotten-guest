@@ -61,10 +61,23 @@ export class CameraRig {
     this.pos.getPoint(t, this.p);
     this.look.getPoint(t, this.l);
 
-    // Portrait screens see less sideways. Start further back, and fade that
-    // extra distance out smoothly over the first third of the journey.
+    // Portrait screens see less sideways, so every rest point (exterior
+    // gate, threshold, reception counter) needs to sit a bit further back on
+    // a narrow viewport. But a flat offset tuned for the open forecourt (tens
+    // of metres across) is far too large once the camera is inside the much
+    // smaller reception room (a few metres across) — it pushes the camera
+    // straight back out through the doorway. So the offset is scaled down as
+    // the journey moves from the open exterior (full offset) into the
+    // enclosed interior (a small fraction of it), using the same progress
+    // value already used elsewhere to mark that handoff.
     if (aspect < 1) {
-      this.p.z += (1 - aspect) * 16 * (1 - smoothstep(0, 0.35, u));
+      const exteriorRamp = smoothstep(0, 0.08, u) * (1 - smoothstep(0.634, 0.791, u));
+      const interiorRamp = smoothstep(0.634, 0.791, u);
+      // 16 m suits the open forecourt; the reception room is only a few
+      // metres across, so its own pull-back is a much smaller constant,
+      // tuned against the final counter shot rather than reused from the
+      // exterior.
+      this.p.z += (1 - aspect) * (16 * exteriorRamp + 2.2 * interiorRamp);
     }
 
     camera.position.copy(this.p);
