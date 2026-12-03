@@ -85,6 +85,8 @@ async function leaveRoom() {
   check('left room to corridor', await waitStage('landingReady'));
 }
 const body = () => page.$eval('#room-ui', (e) => e.innerText);
+// A save is finished when the room panel has re-rendered with its result; typing before that would be wiped by the re-render.
+const settled = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('room-ui').innerText), re.source, { timeout: 10000 });
 
 const fill101 = async (title, extra = {}) => {
   await page.fill('input[name=title]', title);
@@ -207,17 +209,17 @@ await leaveRoom();
 await enterRoom(2, 3);
 await page.fill('textarea[name=progress]', 'Found a teacher nearby.');
 await page.click('text=Leave this note');
-await page.waitForTimeout(500);
+await settled(/Found a teacher nearby/);
 await page.fill('input[name=next]', 'Book a first lesson');
 await page.click('text=Record it');
-await page.waitForTimeout(500);
+await settled(/Book a first lesson/);
 check('worktable keeps notes and the new next action', /Found a teacher nearby/.test(await body()) && /Book a first lesson/.test(await body()));
 await shot('302-worktable');
 await leaveRoom();
 await enterRoom(3, 3);
 await page.fill('input[name=step]', 'Email the teacher');
 await page.click('text=Add step');
-await page.waitForTimeout(500);
+await settled(/Email the teacher/);
 check('blueprint shows the recorded outline and the guest\'s own step', /Where it began/i.test(await body()) && /Email the teacher/.test(await body()) && /Book a first lesson/.test(await body()));
 check('no assistant: no suggestions are invented', /No assistant is configured/.test(await body()));
 await shot('303-blueprint');
