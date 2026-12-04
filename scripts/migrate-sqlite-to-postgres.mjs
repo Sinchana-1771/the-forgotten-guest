@@ -3,6 +3,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import pg from 'pg';
 import { resolve } from 'node:path';
+import { postgresConnectionOptions } from '../server/postgres-config.mjs';
 
 try { process.loadEnvFile('.env'); } catch { /* deployment secrets may already be present */ }
 const source = resolve(process.env.HOTEL_DB || 'data/hotel.db');
@@ -35,7 +36,7 @@ const echoes = sqlite.prepare('SELECT * FROM echo_cache WHERE guest_id = ?').all
 const blueprints = sqlite.prepare('SELECT * FROM blueprints WHERE entry_id IN (SELECT id FROM entries WHERE guest_id = ?)').all(guestId);
 sqlite.close();
 
-const client = new pg.Client({ connectionString, ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false } });
+const client = new pg.Client(postgresConnectionOptions(connectionString));
 const insertRows = async (table, rows, columns) => {
   for (const row of rows) {
     const placeholders = columns.map((_, index) => `$${index + 1}`).join(',');

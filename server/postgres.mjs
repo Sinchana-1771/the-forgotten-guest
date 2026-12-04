@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { postgresConnectionOptions } from './postgres-config.mjs';
 
 const { Pool, types } = pg;
 types.setTypeParser(20, (value) => Number(value)); // count()/bigint values used by existing rules
@@ -14,11 +15,10 @@ function getPool() {
   const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!connectionString) throw new Error('DATABASE_URL is required for PostgreSQL persistence.');
   instance = new Pool({
-    connectionString,
+    ...postgresConnectionOptions(connectionString),
     max: Number(process.env.DATABASE_POOL_SIZE || 5),
     idleTimeoutMillis: 20000,
     connectionTimeoutMillis: 10000,
-    ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false },
   });
   instance.on('error', (error) => console.error('PostgreSQL pool error:', error));
   return instance;
