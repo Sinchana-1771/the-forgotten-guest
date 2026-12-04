@@ -176,7 +176,12 @@ route('POST', '/api/auth/register', async (ctx) => {
   try {
     limit(`register:${ctx.req.socket?.remoteAddress || 'unknown'}`, String(ctx.body.email || '').toLowerCase(), 8);
     const result = await Auth.register(ctx.req, ctx.res, ctx.body.email, ctx.body.password);
-    return { account: result.user ? { email: result.user.email || '' } : null, signedIn: result.session, needsVerification: result.needsVerification };
+    return {
+      account: result.session && result.user ? { email: result.user.email || '' } : null,
+      signedIn: result.session,
+      needsVerification: result.needsVerification,
+      registrationPending: result.registrationPending,
+    };
   } catch (error) {
     throw bad(error instanceof Error ? error.message : 'Registration could not be completed.');
   }

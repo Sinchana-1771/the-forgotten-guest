@@ -82,7 +82,14 @@ export async function register(req, res, email, password) {
   const { data, error } = await client().auth.signUp({ email: cleanEmail, password: String(password) });
   if (error) throw new Error(error.message);
   if (data.session) setCookies(req, res, data.session);
-  return { user: data.user, session: Boolean(data.session), needsVerification: Boolean(data.user && !data.session) };
+  const identities = Array.isArray(data.user?.identities) ? data.user.identities : [];
+  const duplicate = Boolean(data.user && !data.session && identities.length === 0);
+  return {
+    user: duplicate ? null : data.user,
+    session: Boolean(data.session),
+    needsVerification: Boolean(data.user && !data.session && !duplicate),
+    registrationPending: Boolean(data.user && !data.session),
+  };
 }
 
 export async function login(req, res, email, password) {

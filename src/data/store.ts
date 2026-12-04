@@ -268,8 +268,8 @@ export async function refresh(): Promise<boolean> {
 
 /* --------------------------------------------------------------- account */
 
-export async function register(email: string, password: string): Promise<Result<{ signedIn: boolean; needsVerification: boolean }>> {
-  const result = await api<{ account: { email: string } | null; signedIn: boolean; needsVerification: boolean }>('POST', '/api/auth/register', { email, password });
+export async function register(email: string, password: string): Promise<Result<{ signedIn: boolean; needsVerification: boolean; registrationPending: boolean }>> {
+  const result = await api<{ account: { email: string } | null; signedIn: boolean; needsVerification: boolean; registrationPending: boolean }>('POST', '/api/auth/register', { email, password });
   if (result.ok && result.data?.signedIn) await init();
   return result;
 }

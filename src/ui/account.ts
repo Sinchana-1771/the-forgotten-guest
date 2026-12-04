@@ -78,18 +78,22 @@ export function createAccount(root: HTMLElement): { open(): void; close(): void 
     const password = h('input', { type: 'password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', required: true, minLength: 8, placeholder: 'At least 8 characters' });
     const submit = async (event: Event) => {
       event.preventDefault();
+      const action = mode;
+      const submittedEmail = email.value;
+      const submittedPassword = password.value;
       busy = true; message = ''; render();
-      if (mode === 'login') {
-        const result = await Store.login(email.value, password.value);
+      if (action === 'login') {
+        const result = await Store.login(submittedEmail, submittedPassword);
         busy = false;
         if (result.ok) return render();
         message = result.error ?? 'The account could not be opened.';
       } else {
-        const result = await Store.register(email.value, password.value);
+        const result = await Store.register(submittedEmail, submittedPassword);
         busy = false;
         if (result.ok) {
-          if (result.data?.needsVerification) message = 'Check your email, then return here to sign in.';
-          else return render();
+          if (result.data?.registrationPending) {
+            message = 'If this address can be registered, check its email. If you already have an account, choose Log in.';
+          } else return render();
         } else message = result.error ?? 'The account could not be opened.';
       }
       render();
